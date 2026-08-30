@@ -52,7 +52,37 @@ class TranslationService {
     String targetLang,
   ) async {
     try {
-      log.i('Translating via Google Translate from $sourceLang to $targetLang...');
+      final trimmed = text.trim();
+      if (trimmed.isEmpty) return const Result.success('');
+
+      // Split into 500-char chunks if text is long to prevent URL length limits
+      if (trimmed.length > 500) {
+        final chunks = _splitTextIntoChunks(trimmed, 500);
+        final translatedChunks = <String>[];
+        for (final chunk in chunks) {
+          final res = await _doSingleGoogleTranslate(chunk, sourceLang, targetLang);
+          if (res.isSuccess) {
+            translatedChunks.add(res.dataOrNull ?? '');
+          } else {
+            return res;
+          }
+        }
+        return Result.success(translatedChunks.join(' '));
+      }
+
+      return await _doSingleGoogleTranslate(trimmed, sourceLang, targetLang);
+    } catch (e) {
+      log.w('Google translate attempt failed: $e');
+      return Result.failure('Google translate error: $e');
+    }
+  }
+
+  Future<Result<String>> _doSingleGoogleTranslate(
+    String text,
+    String sourceLang,
+    String targetLang,
+  ) async {
+    try {
       final encoded = Uri.encodeComponent(text);
       final sl = sourceLang == 'auto' ? 'auto' : sourceLang;
       final uri = Uri.parse(
@@ -79,15 +109,36 @@ class TranslationService {
         }
         final result = buffer.toString().trim();
         if (result.isNotEmpty) {
-          log.i('Google Translate success: $result');
           return Result.success(result);
         }
       }
       return const Result.failure('Google translate returned empty response');
     } catch (e) {
-      log.w('Google translate attempt failed: $e');
-      return Result.failure('Google translate error: $e');
+      return Result.failure('Google translate single chunk error: $e');
     }
+  }
+
+  List<String> _splitTextIntoChunks(String text, int maxChunkSize) {
+    final words = text.split(' ');
+    final chunks = <String>[];
+    final currentChunk = StringBuffer();
+
+    for (final word in words) {
+      if (currentChunk.length + word.length + 1 > maxChunkSize) {
+        if (currentChunk.isNotEmpty) {
+          chunks.add(currentChunk.toString().trim());
+          currentChunk.clear();
+        }
+      }
+      if (currentChunk.isNotEmpty) currentChunk.write(' ');
+      currentChunk.write(word);
+    }
+
+    if (currentChunk.isNotEmpty) {
+      chunks.add(currentChunk.toString().trim());
+    }
+
+    return chunks.isNotEmpty ? chunks : [text];
   }
 
   /// MyMemory Translation API fallback.

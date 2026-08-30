@@ -39,14 +39,5 @@ class AppConstants {
   static const Map<String, String> supportedLanguages = {
     'en': 'English',
     'ml': 'Malayalam',
-    'es': 'Spanish',
-    'fr': 'French',
-    'de': 'German',
-    'hi': 'Hindi',
-    'ja': 'Japanese',
-    'ko': 'Korean',
-    'zh': 'Chinese',
-    'ar': 'Arabic',
-    'pt': 'Portuguese',
   };
 }

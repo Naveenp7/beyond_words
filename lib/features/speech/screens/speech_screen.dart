@@ -1,18 +1,11 @@
 import 'dart:async';
-import 'dart:typed_data';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
-import 'dart:io';
 
 import '../services/translation_service.dart';
 import '../services/speech_to_text_service.dart';
-
-import '../services/nvidia_stt_service.dart';
 
 import 'package:drift/drift.dart' show Value;
 import '../../../core/constants/app_constants.dart';
@@ -22,10 +15,7 @@ import '../../../core/router/route_names.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/logger.dart';
 import '../../reading/providers/reading_providers.dart';
-import '../../../shared/widgets/accessible_button.dart';
-import '../../../shared/widgets/accessible_card.dart';
 import '../../../shared/widgets/loading_indicator.dart';
-import '../../../core/services/audio_recorder_provider.dart';
 
 class SpeechScreen extends ConsumerStatefulWidget {
   const SpeechScreen({super.key});
@@ -35,23 +25,28 @@ class SpeechScreen extends ConsumerStatefulWidget {
 }
 
 class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBindingObserver {
-
   bool _isListening = false;
-  bool _isManuallyStopped = false;
+  bool _isRestarting = false;
   bool _isProcessing = false;
-  String _captionText = 'Press Start to begin listening...';
-  String _finalizedText = '';
+
+  /// Accumulated text from past completed sentences.
+  String _accumulatedText = '';
+
+  /// Live words currently being spoken in the active utterance.
+  String _currentUtteranceText = '';
+
+  /// Full combined text displayed on the screen.
+  String _captionText = '';
+
   String _translatedText = '';
-  String _selectedSourceLanguage = 'en';
-  String _selectedTargetLanguage = 'ml';
+  String _selectedSourceLanguage = 'ml';
+  String _selectedTargetLanguage = 'en';
   String? _statusMessage;
   double _currentDbLevel = -160.0;
-  StreamSubscription<double>? _amplitudeSubscription;
 
-  Timer? _chunkTimer;
-  bool _isWhisperMode = false;
-  bool _isNvidiaMode = false;
-  String _whisperFilePath = '';
+  Timer? _watchdogTimer;
+  final ScrollController _speechScrollController = ScrollController();
+  final ScrollController _translationScrollController = ScrollController();
 
   @override
   void initState() {
@@ -61,9 +56,10 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
 
   @override
   void dispose() {
-    _chunkTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    _amplitudeSubscription?.cancel();
+    _watchdogTimer?.cancel();
+    _speechScrollController.dispose();
+    _translationScrollController.dispose();
     try {
       ref.read(speechToTextServiceProvider).cancelListening();
     } catch (_) {}
@@ -79,22 +75,53 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
 
   @override
   void deactivate() {
-    // Stop listening when switching tabs
     if (_isListening) {
       _stopListeningInternal();
     }
     super.deactivate();
   }
 
+  void _scrollToBottom(ScrollController controller) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (controller.hasClients) {
+        controller.animateTo(
+          controller.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  /// Commits the active utterance to the permanent accumulator.
+  void _commitCurrentUtterance([String? finalWords]) {
+    final toCommit = (finalWords ?? _currentUtteranceText).trim();
+    if (toCommit.isNotEmpty) {
+      setState(() {
+        if (_accumulatedText.isEmpty) {
+          _accumulatedText = toCommit;
+        } else if (!_accumulatedText.endsWith(toCommit)) {
+          _accumulatedText = '$_accumulatedText $toCommit';
+        }
+        _currentUtteranceText = '';
+        _captionText = _accumulatedText;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final db = ref.watch(appDatabaseProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Speech Assistant'),
+        title: const Text('Live Speech & Translation'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'Caption History',
+            onPressed: () => _showHistorySheet(context),
+          ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
@@ -104,98 +131,31 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
       ),
       body: Stack(
         children: [
-          ListView(
-            padding: const EdgeInsets.all(UIConstants.spacingLg),
-            children: [
-              // ── Captions Display Box ──
-              _buildCaptionCard(theme),
+          SafeArea(
+            child: Column(
+              children: [
+                // ── Top Half: Live Speech Captions (Scrollable, No limit) ──
+                Expanded(
+                  child: _buildTopSpeechPanel(theme),
+                ),
 
-              const SizedBox(height: UIConstants.spacingLg),
+                // ── Middle Dock: Language Controls & Mic Button ──
+                _buildMiddleControlDock(theme),
 
-              // ── Mic Button & Visualizer ──
-              _buildMicrophoneControlSection(theme),
-
-              const SizedBox(height: UIConstants.spacingLg),
-
-              // ── Language translation configs ──
-              _buildTranslationSelector(theme),
-
-              const SizedBox(height: UIConstants.spacingLg),
-
-              // ── Caption History Logs ──
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Caption History Logs',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const Icon(Icons.history_rounded, size: 20),
-                ],
-              ),
-              const SizedBox(height: UIConstants.spacingSm),
-
-              StreamBuilder<List<CaptionEntry>>(
-                stream: db.watchAllCaptions(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final data = snapshot.data ?? [];
-                  if (data.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: Text(
-                          'No history available',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: data.length,
-                    itemBuilder: (context, index) {
-                      final item = data[index];
-                      return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.speechModuleLight,
-                          child: Icon(Icons.closed_caption_rounded, color: AppColors.speechModule),
-                        ),
-                        title: Text(item.originalText),
-                        subtitle: item.translatedText != null
-                            ? Text('Translation: ${item.translatedText}')
-                            : null,
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => db.deleteCaption(item.id),
-                        ),
-                        onTap: () {
-                          setState(() {
-                            _captionText = item.originalText;
-                            _translatedText = item.translatedText ?? '';
-                          });
-                        },
-                      );
-                    },
-                  );
-                },
-              ),
-            ],
+                // ── Bottom Half: Live Translation (Scrollable, No limit) ──
+                Expanded(
+                  child: _buildBottomTranslationPanel(theme),
+                ),
+              ],
+            ),
           ),
 
           // ── Processing overlay ──
           if (_isProcessing)
             Container(
-              color: Colors.black.withValues(alpha: 0.6),
+              color: Colors.black.withValues(alpha: 0.5),
               child: LoadingIndicator(
-                message: _statusMessage ?? 'Preparing model...',
+                message: _statusMessage ?? 'Processing...',
                 color: Colors.white,
               ),
             ),
@@ -204,204 +164,543 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
     );
   }
 
-  Widget _buildCaptionCard(ThemeData theme) {
-    return AccessibleCard(
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+  /// Top Screen Panel: Displays spoken text with unlimited scrollable space.
+  Widget _buildTopSpeechPanel(ThemeData theme) {
+    final sourceName = AppConstants.supportedLanguages[_selectedSourceLanguage] ?? 'Speech';
+    final hasText = _captionText.trim().isNotEmpty && _captionText != 'Listening... Speak now.';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _isListening
+              ? AppColors.speechModule.withValues(alpha: 0.6)
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          width: _isListening ? 1.5 : 1,
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'LIVE CAPTIONS',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.0,
-                  color: AppColors.speechModule,
+          // Header Bar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.speechModule.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isListening ? Icons.mic_rounded : Icons.record_voice_over_rounded,
+                        size: 14,
+                        color: AppColors.speechModule,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'SPEECH: ${sourceName.toUpperCase()}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.8,
+                          color: AppColors.speechModule,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                if (hasText) ...[
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    tooltip: 'Copy speech text',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: _captionText));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Speech copied to clipboard')),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.bookmark_outline_rounded, size: 18),
+                    tooltip: 'Save to history',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _saveCaptionToDb,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.clear_rounded, size: 18),
+                    tooltip: 'Clear speech',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() {
+                        _captionText = '';
+                        _accumulatedText = '';
+                        _currentUtteranceText = '';
+                        _translatedText = '';
+                      });
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 0.5),
+
+          // Scrollable Content
+          Expanded(
+            child: Scrollbar(
+              controller: _speechScrollController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _speechScrollController,
+                padding: const EdgeInsets.all(14),
+                physics: const BouncingScrollPhysics(),
+                child: Text(
+                  _captionText.isEmpty
+                      ? (_isListening ? 'Listening... Speak now.' : 'Tap "Start Captioning" and start speaking in $sourceName.')
+                      : _captionText,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontSize: 20,
+                    height: 1.45,
+                    fontWeight: FontWeight.w500,
+                    color: _captionText.isEmpty
+                        ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)
+                        : theme.colorScheme.onSurface,
+                  ),
                 ),
               ),
-              if (_captionText != 'Press Start to begin listening...')
-                Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.copy_rounded, size: 20),
-                      tooltip: 'Copy captions',
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: _captionText));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Captions copied to clipboard')),
-                        );
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.bookmark_outline_rounded, size: 20),
-                      tooltip: 'Save entry',
-                      onPressed: _saveCaptionToDb,
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: UIConstants.spacingSm),
-          Text(
-            _captionText,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
             ),
           ),
-          if (_translatedText.isNotEmpty) ...[
-            const SizedBox(height: UIConstants.spacingMd),
-            const Divider(),
-            const SizedBox(height: UIConstants.spacingXs),
-            Text(
-              'TRANSLATION',
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: theme.colorScheme.secondary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _translatedText,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                fontSize: 20,
-                color: theme.colorScheme.secondary,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildMicrophoneControlSection(ThemeData theme) {
-    return Column(
-      children: [
-        // Db sound level visualizer
-        if (_isListening && !_isWhisperMode)
-          Container(
-            height: 30,
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(15, (index) {
-                // normalize level from -40.0..10.0 range to 0.0..1.0
-                double norm = 0.0;
-                if (_currentDbLevel > 0) {
-                  norm = (_currentDbLevel / 10.0).clamp(0.0, 1.0);
-                } else {
-                  norm = ((_currentDbLevel + 40.0) / 40.0).clamp(0.0, 1.0);
-                }
-                final height = (norm * 26.0 + 4.0) * (index % 2 == 0 ? 0.8 : 1.2);
-                return Container(
-                  width: 4,
-                  height: height,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.speechModule,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                );
-              }),
-            ),
+  /// Middle Control Dock: Contains language dropdowns, swap button, audio meter, and primary action button.
+  Widget _buildMiddleControlDock(ThemeData theme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
-
-        AccessibleButton(
-          onPressed: _toggleListening,
-          semanticLabel: _isListening ? 'Stop listening' : 'Start listening',
-          icon: _isListening ? Icons.stop_rounded : Icons.mic_rounded,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _isListening ? theme.colorScheme.error : AppColors.speechModule,
-            foregroundColor: Colors.white,
-          ),
-          fullWidth: true,
-          child: Text(_isListening ? 'Stop Captioning' : 'Start Captioning'),
+        ],
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
         ),
-      ],
-    );
-  }
-
-  Widget _buildTranslationSelector(ThemeData theme) {
-    return AccessibleCard(
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'Language Configuration',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: UIConstants.spacingSm),
+          // Language Configuration Row
           Row(
             children: [
-              // Source speech language
+              // Source Language Dropdown
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Speech Language', style: theme.textTheme.labelSmall),
+                    Text(
+                      'Speech Language',
+                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w600),
+                    ),
                     DropdownButton<String>(
                       value: _selectedSourceLanguage,
                       isExpanded: true,
-                      items: [
-                        const MapEntry('auto', 'Auto Detect'),
-                        ...AppConstants.supportedLanguages.entries
-                      ].map((entry) {
+                      isDense: true,
+                      underline: const SizedBox(),
+                      icon: const Icon(Icons.arrow_drop_down_rounded),
+                      items: AppConstants.supportedLanguages.entries.map((entry) {
                         return DropdownMenuItem<String>(
                           value: entry.key,
-                          child: Text(entry.value),
+                          child: Text(
+                            entry.value,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          ),
                         );
                       }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            _selectedSourceLanguage = val;
-                          });
-                        }
-                      },
+                      onChanged: _isListening
+                          ? null
+                          : (val) {
+                              if (val != null && val != _selectedSourceLanguage) {
+                                setState(() {
+                                  _selectedSourceLanguage = val;
+                                  _selectedTargetLanguage = val == 'en' ? 'ml' : 'en';
+                                });
+                              }
+                            },
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              const Icon(Icons.arrow_forward_rounded, color: AppColors.secondary),
-              const SizedBox(width: 12),
-              // Target translation language
+
+              // Swap Button
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: IconButton.filledTonal(
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+                  tooltip: 'Swap Languages',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _isListening
+                      ? null
+                      : () {
+                          setState(() {
+                            final temp = _selectedSourceLanguage;
+                            _selectedSourceLanguage = _selectedTargetLanguage;
+                            _selectedTargetLanguage = temp;
+                          });
+                        },
+                ),
+              ),
+
+              // Target Language Dropdown
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Translate To', style: theme.textTheme.labelSmall),
+                    Text(
+                      'Translate To',
+                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w600),
+                    ),
                     DropdownButton<String>(
                       value: _selectedTargetLanguage,
                       isExpanded: true,
+                      isDense: true,
+                      underline: const SizedBox(),
+                      icon: const Icon(Icons.arrow_drop_down_rounded),
                       items: AppConstants.supportedLanguages.entries.map((entry) {
                         return DropdownMenuItem<String>(
                           value: entry.key,
-                          child: Text(entry.value),
+                          child: Text(
+                            entry.value,
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          ),
                         );
                       }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            _selectedTargetLanguage = val;
-                          });
-                          if (_captionText != 'Press Start to begin listening...') {
-                            _translateCaption(_captionText);
-                          }
-                        }
-                      },
+                      onChanged: _isListening
+                          ? null
+                          : (val) {
+                              if (val != null && val != _selectedTargetLanguage) {
+                                setState(() {
+                                  _selectedTargetLanguage = val;
+                                });
+                                if (_captionText.trim().isNotEmpty &&
+                                    _captionText != 'Listening... Speak now.' &&
+                                    _captionText != 'No speech detected.') {
+                                  _translateCaption(_captionText);
+                                }
+                              }
+                            },
                     ),
                   ],
                 ),
               ),
             ],
           ),
+
+          const SizedBox(height: 6),
+
+          // Sound level wave visualizer
+          if (_isListening)
+            Container(
+              height: 20,
+              margin: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(19, (index) {
+                  double norm = 0.0;
+                  if (_currentDbLevel > 0) {
+                    norm = (_currentDbLevel / 10.0).clamp(0.0, 1.0);
+                  } else {
+                    norm = ((_currentDbLevel + 40.0) / 40.0).clamp(0.0, 1.0);
+                  }
+                  final height = (norm * 16.0 + 3.0) * (index % 2 == 0 ? 0.7 : 1.3);
+                  return Container(
+                    width: 3,
+                    height: height.clamp(3.0, 18.0),
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    decoration: BoxDecoration(
+                      color: AppColors.speechModule,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  );
+                }),
+              ),
+            ),
+
+          // Start / Stop Captioning Button
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: _toggleListening,
+              icon: Icon(
+                _isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                size: 22,
+              ),
+              label: Text(
+                _isListening ? 'Stop Captioning' : 'Start Captioning',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _isListening ? theme.colorScheme.error : AppColors.speechModule,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: _isListening ? 2 : 1,
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// Bottom Screen Panel: Displays translated text with unlimited scrollable space.
+  Widget _buildBottomTranslationPanel(ThemeData theme) {
+    final targetName = AppConstants.supportedLanguages[_selectedTargetLanguage] ?? 'Translation';
+    final hasTranslation = _translatedText.trim().isNotEmpty && !_translatedText.startsWith('[Translation failed:');
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: theme.colorScheme.secondary.withValues(alpha: 0.35),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Bar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondary.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.translate_rounded,
+                        size: 14,
+                        color: theme.colorScheme.secondary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'TRANSLATION: ${targetName.toUpperCase()}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.8,
+                          color: theme.colorScheme.secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                if (hasTranslation) ...[
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    tooltip: 'Copy translation',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: _translatedText));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Translation copied to clipboard')),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.clear_rounded, size: 18),
+                    tooltip: 'Clear translation',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() {
+                        _translatedText = '';
+                      });
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 0.5),
+
+          // Scrollable Translation Content
+          Expanded(
+            child: Scrollbar(
+              controller: _translationScrollController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _translationScrollController,
+                padding: const EdgeInsets.all(14),
+                physics: const BouncingScrollPhysics(),
+                child: Text(
+                  _translatedText.isEmpty
+                      ? 'Translation in $targetName will appear here after speech is captured.'
+                      : _translatedText,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontSize: 20,
+                    height: 1.45,
+                    fontWeight: FontWeight.w500,
+                    color: _translatedText.isEmpty
+                        ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)
+                        : _translatedText.startsWith('[Translation failed:')
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.secondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showHistorySheet(BuildContext context) {
+    final theme = Theme.of(context);
+    final db = ref.read(appDatabaseProvider);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.6,
+          minChildSize: 0.3,
+          maxChildSize: 0.9,
+          expand: false,
+          builder: (context, scrollController) {
+            return Column(
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Caption History Logs',
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const Icon(Icons.history_rounded),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                Expanded(
+                  child: StreamBuilder<List<CaptionEntry>>(
+                    stream: db.watchAllCaptions(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+
+                      final data = snapshot.data ?? [];
+                      if (data.isEmpty) {
+                        return Center(
+                          child: Text(
+                            'No saved history yet.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }
+
+                      return ListView.separated(
+                        controller: scrollController,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: data.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final item = data[index];
+                          return Card(
+                            elevation: 0,
+                            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: AppColors.speechModuleLight,
+                                child: Icon(Icons.closed_caption_rounded, color: AppColors.speechModule),
+                              ),
+                              title: Text(item.originalText, maxLines: 2, overflow: TextOverflow.ellipsis),
+                              subtitle: item.translatedText != null
+                                  ? Text(
+                                      'Translation: ${item.translatedText}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: theme.colorScheme.secondary),
+                                    )
+                                  : null,
+                              trailing: IconButton(
+                                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                onPressed: () => db.deleteCaption(item.id),
+                              ),
+                              onTap: () {
+                                setState(() {
+                                  _captionText = item.originalText;
+                                  _accumulatedText = item.originalText;
+                                  _currentUtteranceText = '';
+                                  _translatedText = item.translatedText ?? '';
+                                });
+                                Navigator.pop(context);
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -414,30 +713,27 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
   }
 
   Future<void> _stopListeningInternal() async {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
+
     final stt = ref.read(speechToTextServiceProvider);
 
     setState(() {
       _isListening = false;
-      _isManuallyStopped = true;
+      _isRestarting = false;
       _isProcessing = true;
-      _statusMessage = 'Finalizing...';
+      _statusMessage = 'Translating...';
     });
 
-    if (_isWhisperMode || _isNvidiaMode) {
-      _chunkTimer?.cancel();
-      final recorder = ref.read(audioRecorderProvider);
-      await recorder.stop();
-    } else {
-      await stt.stopListening();
-    }
+    await stt.stopListening();
 
-    // Defer translation until stopped
-    if (_captionText.isNotEmpty &&
+    // Commit any pending words
+    _commitCurrentUtterance();
+
+    // Perform translation on full captured text
+    if (_captionText.trim().isNotEmpty &&
         _captionText != 'Listening... Speak now.' &&
-        _captionText != 'Listening (Real-time AI)... Speak now.' &&
-        _captionText != 'Press Start to begin listening...' &&
         _captionText != 'No speech detected.') {
-      setState(() => _statusMessage = 'Translating...');
       await _translateCaption(_captionText);
     } else {
       setState(() {
@@ -453,41 +749,32 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
 
   Future<void> _startListeningInternal({bool isRestart = false}) async {
     final stt = ref.read(speechToTextServiceProvider);
-    
-    // Use NVIDIA for Malayalam for perfect cloud-streaming performance
-    _isNvidiaMode = _selectedSourceLanguage == 'ml';
-    _isWhisperMode = false; // Disable local whisper as it was crashing
 
     if (!isRestart) {
       setState(() {
-        _statusMessage = _isNvidiaMode 
-            ? 'Initializing Live AI (NVIDIA)...' 
-            : 'Initializing speech recognition...';
+        _statusMessage = 'Initializing microphone...';
         _isProcessing = true;
-        _isManuallyStopped = false;
+        _isListening = true;
+        _isRestarting = false;
       });
-      // Add a small delay to allow other mic services to release the hardware
-      await Future.delayed(const Duration(milliseconds: 300));
-    }
 
-    if (_isNvidiaMode) {
-      await _startNvidiaSession(isRestart: isRestart);
-      return;
+      // Start continuous watchdog timer to ensure audio never stops silently
+      _watchdogTimer?.cancel();
+      _watchdogTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
+        if (_isListening && !_isRestarting) {
+          if (!stt.isListening) {
+            log.i('Watchdog detected stopped recognizer while listening is desired. Triggering auto-restart...');
+            _safeRestart();
+          }
+        }
+      });
     }
 
     final initialized = await stt.initialize(
       onStatus: (status) {
-        if ((status == 'done' || status == 'notListening') &&
-            _isListening &&
-            !_isManuallyStopped) {
-          log.i('SpeechToText stopped automatically, restarting segment...');
-          // Small delay to let the system release the mic
-          Future.delayed(const Duration(milliseconds: 500), () {
-            if (_isListening && !_isManuallyStopped && !_isWhisperMode && !_isNvidiaMode) {
-              _finalizedText = _captionText.endsWith(' ') ? _captionText : '$_captionText ';
-              _startListeningInternal(isRestart: true);
-            }
-          });
+        log.i('SpeechToText onStatus: $status (listening=$_isListening, restarting=$_isRestarting)');
+        if ((status == 'done' || status == 'notListening') && _isListening && !_isRestarting) {
+          _safeRestart();
         }
       },
     );
@@ -495,17 +782,19 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
     if (!initialized) {
       if (!isRestart) {
         setState(() {
+          _isListening = false;
           _isProcessing = false;
           _statusMessage = null;
-          _captionText = 'Failed to initialize speech recognition.';
+          _captionText = 'Failed to initialize speech recognition. Check microphone permissions.';
         });
       }
       return;
     }
 
-    // Query locales to find the one matching _selectedSourceLanguage
+    // Query device locales to select the best match for the selected language
     final locales = await stt.getSupportedLocales();
     String? targetLocaleId;
+
     for (final locale in locales) {
       final id = locale.localeId.toLowerCase();
       final matchLang = _selectedSourceLanguage.toLowerCase();
@@ -517,31 +806,42 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
       }
     }
 
-    log.i('Starting STT with locale: ${targetLocaleId ?? "default (system)"}');
+    // Default fallbacks if exact match was not found in device's queried list
+    if (targetLocaleId == null) {
+      if (_selectedSourceLanguage == 'ml') {
+        targetLocaleId = 'ml_IN';
+      } else {
+        targetLocaleId = 'en_US';
+      }
+    }
+
+    log.i('Starting Speech-to-Text with locale: $targetLocaleId (${_selectedSourceLanguage == 'ml' ? 'Malayalam' : 'English'})');
 
     if (!isRestart) {
       setState(() {
         _isListening = true;
         _isProcessing = false;
         _statusMessage = null;
-        _captionText = 'Listening... Speak now.';
-        _finalizedText = '';
-        _translatedText = '';
+        _currentUtteranceText = '';
         _currentDbLevel = -160.0;
-      });
-    } else {
-      setState(() {
-        _isListening = true;
       });
     }
 
     final success = await stt.startListening(
       localeId: targetLocaleId,
-      onResult: (text) {
-        if (text.isNotEmpty) {
-          setState(() {
-            _captionText = _finalizedText + text;
-          });
+      onResult: (text, isFinal) {
+        if (text.trim().isNotEmpty) {
+          if (isFinal) {
+            _commitCurrentUtterance(text);
+          } else {
+            setState(() {
+              _currentUtteranceText = text;
+              _captionText = _accumulatedText.isEmpty
+                  ? _currentUtteranceText
+                  : '$_accumulatedText $_currentUtteranceText';
+            });
+          }
+          _scrollToBottom(_speechScrollController);
         }
       },
       onSoundLevelChange: (level) {
@@ -554,127 +854,27 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
     if (!success && !isRestart) {
       setState(() {
         _isListening = false;
-        _captionText = 'Failed to start listening.';
+        _captionText = 'Failed to start listening. Please try again.';
       });
     }
   }
 
-  Future<void> _startNvidiaSession({bool isRestart = false}) async {
-    try {
-      if (!isRestart) {
-        setState(() {
-          _isListening = true;
-          _isProcessing = false;
-          _statusMessage = null;
-          _captionText = 'Listening (Real-time AI)... Speak now.';
-          _finalizedText = '';
-          _translatedText = '';
-        });
-      }
+  /// Safely commits the current phrase and reconnects speech recognition without dropping audio.
+  Future<void> _safeRestart() async {
+    if (!_isListening || _isRestarting) return;
+    _isRestarting = true;
 
-      final tempDir = await getTemporaryDirectory();
-      _whisperFilePath = '${tempDir.path}/nv_chunk_${DateTime.now().millisecondsSinceEpoch}.wav';
+    // Commit any completed utterance before restarting session
+    _commitCurrentUtterance();
 
-      final recorder = ref.read(audioRecorderProvider);
+    log.i('Auto-restarting speech session to maintain infinite continuous dictation...');
+    // Give Android audio hardware 200ms to release the previous session
+    await Future.delayed(const Duration(milliseconds: 200));
 
-      // Force stop any existing recording (from other modules like Sound)
-      await recorder.stop();
-      await Future.delayed(const Duration(milliseconds: 200));
-
-      await recorder.start(
-        const RecordConfig(
-          encoder: AudioEncoder.pcm16bits,
-          sampleRate: 16000,
-          numChannels: 1,
-        ),
-        path: _whisperFilePath,
-      );
-
-      // Successfully started, set the timer for the next chunk
-      _chunkTimer = Timer(const Duration(milliseconds: 2500), () async {
-        if (_isListening && !_isManuallyStopped) {
-          await _processNvidiaChunk();
-        }
-      });
-    } catch (e) {
-      log.e('NVIDIA recording failed', error: e);
-      // Stop monitoring on error to prevent infinite error loops
-      setState(() {
-        _isListening = false;
-        _captionText = 'Microphone Error: Please ensure no other apps or modules are using the mic.';
-        _isProcessing = false;
-        _statusMessage = null;
-      });
+    if (_isListening) {
+      await _startListeningInternal(isRestart: true);
     }
-  }
-
-  Future<void> _processNvidiaChunk() async {
-    final recorder = ref.read(audioRecorderProvider);
-    final rawPath = await recorder.stop();
-    if (rawPath == null) return;
-
-    if (!_isManuallyStopped) {
-      unawaited(_startNvidiaSession(isRestart: true));
-    }
-
-    final nvidia = ref.read(nvidiaSttServiceProvider);
-    final wavPath = await _convertToWav(rawPath);
-    
-    final result = await nvidia.transcribeChunk(
-      wavPath,
-      _selectedSourceLanguage,
-    );
-
-    result.when(
-      success: (text) {
-        if (text.isNotEmpty) {
-          setState(() {
-            if (_finalizedText.isEmpty || _captionText == 'Listening (Real-time AI)... Speak now.') {
-               _finalizedText = text;
-            } else {
-               _finalizedText = '$_finalizedText $text';
-            }
-            _captionText = _finalizedText;
-          });
-        }
-      },
-      failure: (msg, _) => log.w('NVIDIA chunk failed: $msg'),
-    );
-    
-    try {
-      unawaited(File(rawPath).delete());
-      unawaited(File(wavPath).delete());
-    } catch (_) {}
-  }
-
-  /// Manually prepends a 44-byte WAV header to a raw PCM file.
-  Future<String> _convertToWav(String pcmPath) async {
-    final pcmFile = File(pcmPath);
-    final pcmBytes = await pcmFile.readAsBytes();
-    final wavPath = pcmPath.replaceAll('.wav', '_final.wav');
-    
-    const sampleRate = 16000;
-    const channels = 1;
-    const byteRate = sampleRate * channels * 2;
-    
-    final header = BytesBuilder();
-    header.add(utf8.encode('RIFF'));
-    header.addUint32(36 + pcmBytes.length);
-    header.add(utf8.encode('WAVE'));
-    header.add(utf8.encode('fmt '));
-    header.addUint32(16);
-    header.addUint16(1); // PCM
-    header.addUint16(channels);
-    header.addUint32(sampleRate);
-    header.addUint32(byteRate);
-    header.addUint16(channels * 2);
-    header.addUint16(16);
-    header.add(utf8.encode('data'));
-    header.addUint32(pcmBytes.length);
-
-    final wavFile = File(wavPath);
-    await wavFile.writeAsBytes(header.toBytes() + pcmBytes);
-    return wavPath;
+    _isRestarting = false;
   }
 
   Future<void> _translateCaption(String text) async {
@@ -689,6 +889,7 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
         setState(() {
           _translatedText = translated;
         });
+        _scrollToBottom(_translationScrollController);
       },
       failure: (msg, _) {
         setState(() {
@@ -699,12 +900,13 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
   }
 
   Future<void> _saveCaptionToDb() async {
+    if (_captionText.trim().isEmpty) return;
     final db = ref.read(appDatabaseProvider);
     await db.insertCaption(
       CaptionEntriesCompanion.insert(
         originalText: _captionText,
         translatedText: Value(_translatedText.isNotEmpty ? _translatedText : null),
-        sourceLanguage: const Value('en'),
+        sourceLanguage: Value(_selectedSourceLanguage),
         targetLanguage: Value(_selectedTargetLanguage),
       ),
     );
@@ -713,18 +915,5 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
         const SnackBar(content: Text('Captions saved to history log')),
       );
     }
-  }
-}
-
-extension on BytesBuilder {
-  void addUint32(int value) {
-    final b = Uint8List(4);
-    ByteData.view(b.buffer).setUint32(0, value, Endian.little);
-    add(b);
-  }
-  void addUint16(int value) {
-    final b = Uint8List(2);
-    ByteData.view(b.buffer).setUint16(0, value, Endian.little);
-    add(b);
   }
 }

@@ -11,9 +11,9 @@ class SpeechToTextService {
   bool _isInitialized = false;
 
   /// Initializes the speech recognition engine.
-  Future<bool> initialize({Function(String status)? onStatus}) async {
+  Future<bool> initialize({Function(String status)? onStatus, bool force = false}) async {
+    if (_isInitialized && !force) return true;
     try {
-      // Force re-initialization to recover from potential resource locks
       _isInitialized = await _speech.initialize(
         onError: (errorNotification) {
           log.e('SpeechToText error: ${errorNotification.errorMsg} - permanent: ${errorNotification.permanent}');
@@ -32,25 +32,29 @@ class SpeechToTextService {
 
   /// Start listening and streaming word-by-word text.
   Future<bool> startListening({
-    required Function(String recognizedWords) onResult,
+    required Function(String recognizedWords, bool isFinal) onResult,
     required Function(double level) onSoundLevelChange,
     String? localeId,
   }) async {
-    final available = await initialize();
-    if (!available) {
-      log.e('SpeechToText not available or failed to initialize.');
-      return false;
+    if (!_isInitialized) {
+      final available = await initialize();
+      if (!available) {
+        log.e('SpeechToText not available or failed to initialize.');
+        return false;
+      }
     }
 
     try {
       await _speech.listen(
+        localeId: localeId,
         onResult: (result) {
-          onResult(result.recognizedWords);
+          onResult(result.recognizedWords, result.finalResult);
         },
         onSoundLevelChange: onSoundLevelChange,
         listenOptions: SpeechListenOptions(
           listenMode: ListenMode.dictation,
-          localeId: localeId,
+          partialResults: true,
+          cancelOnError: false,
           listenFor: const Duration(minutes: 60),
           pauseFor: const Duration(seconds: 30),
         ),
