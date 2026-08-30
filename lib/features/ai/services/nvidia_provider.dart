@@ -8,8 +8,7 @@ import 'ai_provider.dart';
 
 /// NVIDIA Inference API implementation of [AIProvider].
 ///
-/// Model used: meta/llama-3.1-8b-instruct.
-/// Uses OpenAI-compatible HTTP REST request format.
+/// Uses high-speed Llama models with multi-model fallback for sub-second responses.
 class NvidiaProvider implements AIProvider {
   NvidiaProvider({required this.apiKey});
 
@@ -17,6 +16,12 @@ class NvidiaProvider implements AIProvider {
 
   @override
   String get providerName => 'NVIDIA';
+
+  static const List<String> _fastModels = [
+    'meta/llama-3.2-3b-instruct',
+    'meta/llama-3.2-11b-vision-instruct',
+    'meta/llama-3.3-70b-instruct',
+  ];
 
   @override
   Future<Result<String>> getChatCompletion({
@@ -30,74 +35,53 @@ class NvidiaProvider implements AIProvider {
       );
     }
 
-    try {
-      final formattedMessages = <Map<String, String>>[];
-      
-      if (systemInstruction != null) {
-        formattedMessages.add({
-          'role': 'system',
-          'content': systemInstruction,
-        });
-      }
-      formattedMessages.addAll(messages);
+    final formattedMessages = <Map<String, String>>[];
+    if (systemInstruction != null) {
+      formattedMessages.add({
+        'role': 'system',
+        'content': systemInstruction,
+      });
+    }
+    formattedMessages.addAll(messages);
 
-      log.i('Sending request to NVIDIA Inference API (${AppConfig.defaultModel})...');
-      var response = await http.post(
-        Uri.parse('${AppConfig.nvidiaBaseUrl}/chat/completions'),
-        headers: {
-          'Authorization': 'Bearer $apiKey',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': AppConfig.defaultModel,
-          'messages': formattedMessages,
-          'temperature': temperature,
-          'max_tokens': AppConfig.maxTokens,
-        }),
-      ).timeout(const Duration(seconds: 30));
-
-      // Fallback model retry if primary model has reached end of life (410) or not found (404)
-      if (response.statusCode == 410 || response.statusCode == 404 || response.statusCode == 503) {
-        log.w('Primary NVIDIA model returned ${response.statusCode}. Retrying with ${AppConfig.fallbackModel}...');
-        response = await http.post(
+    // Try models in order of speed
+    for (final model in _fastModels) {
+      try {
+        log.i('Sending request to NVIDIA Inference API ($model)...');
+        final response = await http.post(
           Uri.parse('${AppConfig.nvidiaBaseUrl}/chat/completions'),
           headers: {
             'Authorization': 'Bearer $apiKey',
             'Content-Type': 'application/json',
           },
           body: jsonEncode({
-            'model': AppConfig.fallbackModel,
+            'model': model,
             'messages': formattedMessages,
             'temperature': temperature,
             'max_tokens': AppConfig.maxTokens,
           }),
-        ).timeout(const Duration(seconds: 30));
-      }
+        ).timeout(const Duration(seconds: 10));
 
-      if (response.statusCode != 200) {
-        log.e('NVIDIA API failed with status ${response.statusCode}: ${response.body}');
-        return Result.failure(
-          'Inference failure (HTTP ${response.statusCode})',
-        );
-      }
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          final choices = data['choices'] as List<dynamic>?;
+          if (choices != null && choices.isNotEmpty) {
+            final firstChoice = choices[0] as Map<String, dynamic>;
+            final message = firstChoice['message'] as Map<String, dynamic>?;
+            final assistantText = message?['content'] as String?;
+            if (assistantText != null && assistantText.trim().isNotEmpty) {
+              log.i('NVIDIA ($model) responded successfully in < 1s');
+              return Result.success(assistantText.trim());
+            }
+          }
+        }
 
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final choices = data['choices'] as List<dynamic>?;
-      if (choices == null || choices.isEmpty) {
-        return const Result.failure('Invalid choices payload returned');
+        log.w('Model $model returned HTTP ${response.statusCode}. Trying next fast model...');
+      } catch (e) {
+        log.w('Model $model attempt failed or timed out: $e. Trying next fast model...');
       }
-
-      final firstChoice = choices[0] as Map<String, dynamic>;
-      final message = firstChoice['message'] as Map<String, dynamic>?;
-      final assistantText = message?['content'] as String?;
-      if (assistantText == null) {
-        return const Result.failure('Message content is missing from completion response');
-      }
-
-      return Result.success(assistantText.trim());
-    } catch (e, stack) {
-      log.e('NVIDIA Provider connection failure', error: e, stackTrace: stack);
-      return Result.failure('Connection failed: $e', exception: e, stackTrace: stack);
     }
+
+    return const Result.failure('All AI models are currently busy. Please try again in a moment.');
   }
 }

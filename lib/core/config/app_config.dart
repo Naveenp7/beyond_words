@@ -11,11 +11,11 @@ class AppConfig {
   /// Default LLM model identifier (high-speed multimodal instruction model).
   static const String defaultModel = 'meta/llama-3.2-11b-vision-instruct';
 
-  /// Fallback LLM model identifier.
-  static const String fallbackModel = 'meta/llama-3.2-90b-vision-instruct';
+  /// Fallback LLM model identifier (high-speed alternative).
+  static const String fallbackModel = 'meta/llama-3.2-3b-instruct';
 
-  /// Maximum tokens for LLM responses.
-  static const int maxTokens = 1024;
+  /// Maximum tokens for LLM responses (kept small for fast, concise answers).
+  static const int maxTokens = 256;
 
   /// LLM temperature (0.0 = deterministic, 1.0 = creative).
   static const double defaultTemperature = 0.7;

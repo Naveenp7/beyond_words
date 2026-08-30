@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/constants/ui_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/router/route_names.dart';
 import '../../../core/theme/app_colors.dart';
@@ -88,10 +87,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          // ── Status Banner ──
-          _buildStatusBanner(theme),
-          const SizedBox(height: 16),
-
           // ── Quick Communicator (Text to Speech Scratchpad) ──
           _buildQuickCommunicator(theme),
           const SizedBox(height: 20),
@@ -106,41 +101,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
           // ── Accessibility Tips Card ──
           _buildTipCard(theme),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusBanner(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: const BoxDecoration(
-              color: Colors.green,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'AI Engine Active • Speech & Malayalam Translation Ready',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onPrimaryContainer,
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -240,9 +200,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: 10),
 
-          // Action Buttons
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Action Buttons (Overflow-safe)
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               if (_quickSpeakController.text.isNotEmpty)
                 TextButton.icon(
@@ -253,6 +216,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   },
                   icon: const Icon(Icons.clear_rounded, size: 16),
                   label: const Text('Clear'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
                 ),
               TextButton.icon(
                 onPressed: () {
@@ -265,8 +232,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 },
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('Copy'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
               ),
-              const SizedBox(width: 6),
               ElevatedButton.icon(
                 onPressed: _isSpeaking
                     ? null
@@ -280,6 +250,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   backgroundColor: AppColors.readingModule,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  visualDensity: VisualDensity.compact,
                 ),
               ),
             ],

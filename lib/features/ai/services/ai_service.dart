@@ -26,9 +26,8 @@ class AIService {
 
   /// Default system guidance instruction.
   static const String systemInstruction =
-      'You are Beyond Words AI, an intelligent accessibility assistant. '
-      'Your mission is to help Deaf, Hard of Hearing, Dyslexia, ADHD, and Autism users. '
-      'Keep explanations structured, easy to read, direct, and accessibility-friendly.';
+      'You are Beyond Words AI, a fast accessibility assistant for Deaf, Hard of Hearing, Dyslexia, ADHD, and Autism users. '
+      'IMPORTANT: Provide very short, concise, and direct answers (maximum 2 to 4 bullet points or 2-3 short sentences). Never give lengthy walls of text. Be clear and quick.';
 
   /// Sends a chat message, saves history, calls the AI provider, and logs the response.
   Future<Result<String>> sendChatMessage({
