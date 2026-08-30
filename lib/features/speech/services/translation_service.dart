@@ -107,7 +107,8 @@ class TranslationService {
       final response = await http.get(uri).timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final translated = data['responseData']?['translatedText'] as String?;
+        final responseData = data['responseData'] as Map<String, dynamic>?;
+        final translated = responseData?['translatedText'] as String?;
         if (translated != null && translated.trim().isNotEmpty && !translated.startsWith('MYMEMORY WARNING')) {
           log.i('MyMemory success: $translated');
           return Result.success(translated.trim());
