@@ -1,0 +1,154 @@
+# ==============================================================================
+# BEYOND WORDS — Comprehensive .gitignore for Public GitHub Repository
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. CRITICAL: SECRETS, CREDENTIALS & SENSITIVE KEYS (NEVER COMMIT)
+# ------------------------------------------------------------------------------
+# Environment variable files
+.env
+.env.*
+.env*.local
+# DO NOT IGNORE template/example config:
+!.env.example
+
+# Envied generated obfuscated keys (derived from .env)
+lib/core/config/env.g.dart
+
+# Android signing keys & local machine properties
+*.keystore
+*.jks
+key.properties
+local.properties
+android/local.properties
+android/key.properties
+android/app/key.properties
+
+# Certificates & private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.pkcs12
+*.cer
+*.crt
+
+# Firebase & Cloud Service Credentials
+google-services.json
+GoogleService-Info.plist
+firebase_app_id_file.json
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
+# ------------------------------------------------------------------------------
+# 2. FLUTTER / DART ENGINE & BUILD ARTIFACTS
+# ------------------------------------------------------------------------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+build/
+coverage/
+**/doc/api/
+lib/generated_plugin_registrant.dart
+
+# Symbolication & Obfuscation mappings
+app.*.symbols
+app.*.map.json
+**/mapping/
+**/missing_rules.txt
+
+# Large binary ML models (downloaded at runtime by Whisper/TFLite)
+*.bin
+assets/models/**/*.bin
+
+# ------------------------------------------------------------------------------
+# 3. ANDROID SPECIFIC BUILDS & CACHES
+# ------------------------------------------------------------------------------
+android/.gradle/
+android/captures/
+android/.cxx/
+android/app/.cxx/
+android/**/build/
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/**/GeneratedPluginRegistrant.java
+**/GeneratedPluginRegistrant.kt
+
+# ------------------------------------------------------------------------------
+# 4. IOS / MACOS SPECIFIC BUILDS & EPHEMERALS
+# ------------------------------------------------------------------------------
+**/ios/Flutter/.last_build_id
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Pods/
+**/ios/.symlinks/
+**/macos/Flutter/ephemeral/
+**/macos/Pods/
+*.xcuserdatad
+*.xcworkspace
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.pbxuser
+
+# ------------------------------------------------------------------------------
+# 5. DESKTOP & WEB PLATFORMS
+# ------------------------------------------------------------------------------
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# ------------------------------------------------------------------------------
+# 6. IDEs, EDITORS & WORKSPACES
+# ------------------------------------------------------------------------------
+# IntelliJ / Android Studio
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Visual Studio Code
+.vscode/
+
+# Other editors
+.atom/
+.history
+*.sublime-project
+*.sublime-workspace
+
+# ------------------------------------------------------------------------------
+# 7. OS & SYSTEM ARTIFACTS
+# ------------------------------------------------------------------------------
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+
+# Linux
+*~
+
+# Temporary / swap / log files
+*.swp
+*.swo
+*.tmp
+*.temp
+*.bak
+*.log
+*.crash
+*.dump
+.build/
+.buildlog/
