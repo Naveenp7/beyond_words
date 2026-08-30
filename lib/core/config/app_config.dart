@@ -8,8 +8,11 @@ class AppConfig {
   /// NVIDIA API base URL (OpenAI-compatible endpoint).
   static const String nvidiaBaseUrl = 'https://integrate.api.nvidia.com/v1';
 
-  /// Default LLM model identifier.
-  static const String defaultModel = 'meta/llama-3.1-8b-instruct';
+  /// Default LLM model identifier (high-speed multimodal instruction model).
+  static const String defaultModel = 'meta/llama-3.2-11b-vision-instruct';
+
+  /// Fallback LLM model identifier.
+  static const String fallbackModel = 'meta/llama-3.2-90b-vision-instruct';
 
   /// Maximum tokens for LLM responses.
   static const int maxTokens = 1024;

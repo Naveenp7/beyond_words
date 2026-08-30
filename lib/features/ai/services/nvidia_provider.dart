@@ -41,8 +41,8 @@ class NvidiaProvider implements AIProvider {
       }
       formattedMessages.addAll(messages);
 
-      log.i('Sending request to NVIDIA Inference API...');
-      final response = await http.post(
+      log.i('Sending request to NVIDIA Inference API (${AppConfig.defaultModel})...');
+      var response = await http.post(
         Uri.parse('${AppConfig.nvidiaBaseUrl}/chat/completions'),
         headers: {
           'Authorization': 'Bearer $apiKey',
@@ -54,7 +54,25 @@ class NvidiaProvider implements AIProvider {
           'temperature': temperature,
           'max_tokens': AppConfig.maxTokens,
         }),
-      );
+      ).timeout(const Duration(seconds: 30));
+
+      // Fallback model retry if primary model has reached end of life (410) or not found (404)
+      if (response.statusCode == 410 || response.statusCode == 404 || response.statusCode == 503) {
+        log.w('Primary NVIDIA model returned ${response.statusCode}. Retrying with ${AppConfig.fallbackModel}...');
+        response = await http.post(
+          Uri.parse('${AppConfig.nvidiaBaseUrl}/chat/completions'),
+          headers: {
+            'Authorization': 'Bearer $apiKey',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': AppConfig.fallbackModel,
+            'messages': formattedMessages,
+            'temperature': temperature,
+            'max_tokens': AppConfig.maxTokens,
+          }),
+        ).timeout(const Duration(seconds: 30));
+      }
 
       if (response.statusCode != 200) {
         log.e('NVIDIA API failed with status ${response.statusCode}: ${response.body}');

@@ -126,17 +126,20 @@ class AIService {
     required String targetLang,
   }) async {
     try {
+      final sourceName = AppConstants.supportedLanguages[sourceLang] ?? sourceLang;
+      final targetName = AppConstants.supportedLanguages[targetLang] ?? targetLang;
+
       final messages = [
         {
           'role': 'user',
-          'content': 'Translate from $sourceLang to $targetLang. '
-              'Respond ONLY with the translation:\n\n$text'
+          'content': 'Translate the following text from $sourceName to $targetName. '
+              'Respond ONLY with the translated $targetName text. Do not add quotes, markdown, pronunciation, or explanations:\n\n$text'
         }
       ];
 
       return await provider.getChatCompletion(
         messages: messages,
-        systemInstruction: 'You are a precise translator. No conversational filler.',
+        systemInstruction: 'You are a precise, professional translator. Return ONLY the translated text with zero commentary or extra formatting.',
       );
     } catch (e) {
       return Result.failure('AI Translation failed: $e');

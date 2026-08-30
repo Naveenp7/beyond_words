@@ -16,15 +16,6 @@ class TranslationService {
   final String baseUrl;
   final AIService aiService;
 
-  /// Fallback mirrors in case the primary one is down.
-  final List<String> _mirrors = [
-    'https://translate.terraprint.co',
-    'https://trans.zillyhuhn.com',
-    'https://libretranslate.de',
-    'https://lt.vern.cc',
-  ];
-
-  /// Translates dynamic text from [sourceLang] to [targetLang] offline/online hybrid.
   Future<Result<String>> translate({
     required String text,
     required String sourceLang,
@@ -33,19 +24,20 @@ class TranslationService {
     if (text.trim().isEmpty) return const Result.success('');
     if (sourceLang == targetLang) return Result.success(text);
 
-    // 1. Try primary URL first
-    var res = await _doTranslate(baseUrl, text, sourceLang, targetLang);
+    // 1. Primary: Instant Google Translation API (super fast < 1s, highly accurate for Malayalam)
+    var res = await _translateWithGoogle(text, sourceLang, targetLang);
     if (res.isSuccess) return res;
 
-    // 2. Try fallbacks if primary fails
-    for (final mirror in _mirrors) {
-      if (mirror == baseUrl) continue;
-      res = await _doTranslate(mirror, text, sourceLang, targetLang);
-      if (res.isSuccess) return res;
-    }
+    // 2. Secondary: MyMemory Translation API
+    res = await _translateWithMyMemory(text, sourceLang, targetLang);
+    if (res.isSuccess) return res;
 
-    // 3. Final Fallback: Use NVIDIA AI Assistant if all free mirrors fail
-    log.i('All LibreTranslate mirrors failed. Falling back to AI Assistant for translation...');
+    // 3. Tertiary: Configured LibreTranslate instance (if custom server specified)
+    res = await _doLibreTranslate(baseUrl, text, sourceLang, targetLang);
+    if (res.isSuccess) return res;
+
+    // 4. Final Fallback: Use NVIDIA AI Assistant
+    log.i('Translation APIs unavailable. Using NVIDIA AI Assistant for translation...');
     return await aiService.translateText(
       text: text,
       sourceLang: sourceLang,
@@ -53,15 +45,89 @@ class TranslationService {
     );
   }
 
-  Future<Result<String>> _doTranslate(
+  /// Instant Google Translate Web API (< 1s, zero configuration required).
+  Future<Result<String>> _translateWithGoogle(
+    String text,
+    String sourceLang,
+    String targetLang,
+  ) async {
+    try {
+      log.i('Translating via Google Translate from $sourceLang to $targetLang...');
+      final encoded = Uri.encodeComponent(text);
+      final sl = sourceLang == 'auto' ? 'auto' : sourceLang;
+      final uri = Uri.parse(
+        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$targetLang&dt=t&q=$encoded',
+      );
+
+      final response = await http.get(
+        uri,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+      ).timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final dynamic data = jsonDecode(response.body);
+        final buffer = StringBuffer();
+        if (data is List && data.isNotEmpty && data[0] is List) {
+          final parts = data[0] as List<dynamic>;
+          for (final dynamic part in parts) {
+            if (part is List && part.isNotEmpty && part[0] is String) {
+              buffer.write(part[0] as String);
+            }
+          }
+        }
+        final result = buffer.toString().trim();
+        if (result.isNotEmpty) {
+          log.i('Google Translate success: $result');
+          return Result.success(result);
+        }
+      }
+      return const Result.failure('Google translate returned empty response');
+    } catch (e) {
+      log.w('Google translate attempt failed: $e');
+      return Result.failure('Google translate error: $e');
+    }
+  }
+
+  /// MyMemory Translation API fallback.
+  Future<Result<String>> _translateWithMyMemory(
+    String text,
+    String sourceLang,
+    String targetLang,
+  ) async {
+    try {
+      log.i('Translating via MyMemory from $sourceLang to $targetLang...');
+      final sl = sourceLang == 'auto' ? 'en' : sourceLang;
+      final encoded = Uri.encodeComponent(text);
+      final uri = Uri.parse(
+        'https://api.mymemory.translated.net/get?q=$encoded&langpair=$sl|$targetLang',
+      );
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final translated = data['responseData']?['translatedText'] as String?;
+        if (translated != null && translated.trim().isNotEmpty && !translated.startsWith('MYMEMORY WARNING')) {
+          log.i('MyMemory success: $translated');
+          return Result.success(translated.trim());
+        }
+      }
+      return const Result.failure('MyMemory returned invalid response');
+    } catch (e) {
+      log.w('MyMemory attempt failed: $e');
+      return Result.failure('MyMemory error: $e');
+    }
+  }
+
+  /// LibreTranslate API fallback.
+  Future<Result<String>> _doLibreTranslate(
     String endpoint,
     String text,
     String sourceLang,
     String targetLang,
   ) async {
     try {
-      log.i('Requesting translation from $sourceLang to $targetLang using endpoint: $endpoint');
-
       final url = Uri.parse('${endpoint.replaceAll(RegExp(r'/$'), '')}/translate');
       final response = await http.post(
         url,
@@ -76,24 +142,18 @@ class TranslationService {
           'format': 'text',
           'api_key': '',
         }),
-      ).timeout(const Duration(seconds: 12));
+      ).timeout(const Duration(seconds: 3));
 
-      if (response.statusCode != 200) {
-        log.e('Translation API ($endpoint) failed with status ${response.statusCode}');
-        return Result.failure('Translation failed (HTTP ${response.statusCode})');
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final translatedText = data['translatedText'] as String?;
+        if (translatedText != null && translatedText.isNotEmpty) {
+          return Result.success(translatedText);
+        }
       }
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final translatedText = data['translatedText'] as String?;
-
-      if (translatedText == null) {
-        return const Result.failure('Invalid API response structure');
-      }
-
-      return Result.success(translatedText);
+      return Result.failure('LibreTranslate failed (HTTP ${response.statusCode})');
     } catch (e) {
-      log.w('Mirror $endpoint failed: $e');
-      return Result.failure('Connection failed: $e');
+      return Result.failure('LibreTranslate error: $e');
     }
   }
 }
