@@ -46,15 +46,13 @@ class SpeechToTextService {
 
     try {
       await _speech.listen(
-        localeId: localeId,
         onResult: (result) {
           onResult(result.recognizedWords, result.finalResult);
         },
         onSoundLevelChange: onSoundLevelChange,
         listenOptions: SpeechListenOptions(
           listenMode: ListenMode.dictation,
-          partialResults: true,
-          cancelOnError: false,
+          localeId: localeId,
           listenFor: const Duration(minutes: 60),
           pauseFor: const Duration(seconds: 30),
         ),

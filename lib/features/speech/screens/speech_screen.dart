@@ -9,7 +9,6 @@ import '../services/speech_to_text_service.dart';
 
 import 'package:drift/drift.dart' show Value;
 import '../../../core/constants/app_constants.dart';
-import '../../../core/constants/ui_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/router/route_names.dart';
 import '../../../core/theme/app_colors.dart';

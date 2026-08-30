@@ -62,7 +62,7 @@ class TranslationService {
         for (final chunk in chunks) {
           final res = await _doSingleGoogleTranslate(chunk, sourceLang, targetLang);
           if (res.isSuccess) {
-            translatedChunks.add(res.dataOrNull ?? '');
+            translatedChunks.add(res.getOrNull() ?? '');
           } else {
             return res;
           }
