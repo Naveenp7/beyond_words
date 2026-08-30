@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../../../core/utils/logger.dart';
 
@@ -10,13 +11,18 @@ class SpeechToTextService {
   final SpeechToText _speech = SpeechToText();
   bool _isInitialized = false;
 
-  /// Initializes the speech recognition engine.
-  Future<bool> initialize({Function(String status)? onStatus, bool force = false}) async {
+  /// Initializes the speech recognition engine with status and error callbacks.
+  Future<bool> initialize({
+    Function(String status)? onStatus,
+    Function(SpeechRecognitionError error)? onError,
+    bool force = false,
+  }) async {
     if (_isInitialized && !force) return true;
     try {
       _isInitialized = await _speech.initialize(
         onError: (errorNotification) {
-          log.e('SpeechToText error: ${errorNotification.errorMsg} - permanent: ${errorNotification.permanent}');
+          log.w('SpeechToText error: ${errorNotification.errorMsg} - permanent: ${errorNotification.permanent}');
+          if (onError != null) onError(errorNotification);
         },
         onStatus: (status) {
           log.i('SpeechToText status: $status');
@@ -45,6 +51,12 @@ class SpeechToTextService {
     }
 
     try {
+      // Clean up previous native listening session if any
+      if (_speech.isListening) {
+        await _speech.cancel();
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+
       await _speech.listen(
         onResult: (result) {
           onResult(result.recognizedWords, result.finalResult);
@@ -54,7 +66,7 @@ class SpeechToTextService {
           listenMode: ListenMode.dictation,
           localeId: localeId,
           listenFor: const Duration(minutes: 60),
-          pauseFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 15),
         ),
       );
       return true;

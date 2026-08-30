@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 
 import '../services/translation_service.dart';
 import '../services/speech_to_text_service.dart';
+import '../../../core/services/audio_recorder_provider.dart';
 
 import 'package:drift/drift.dart' show Value;
 import '../../../core/constants/app_constants.dart';
@@ -43,6 +45,7 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
   String? _statusMessage;
   double _currentDbLevel = -160.0;
 
+  DateTime _lastActivityTime = DateTime.now();
   Timer? _watchdogTimer;
   final ScrollController _speechScrollController = ScrollController();
   final ScrollController _translationScrollController = ScrollController();
@@ -749,6 +752,11 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
   Future<void> _startListeningInternal({bool isRestart = false}) async {
     final stt = ref.read(speechToTextServiceProvider);
 
+    // Stop any concurrent audio recorders (e.g. Sound module)
+    try {
+      await ref.read(audioRecorderProvider).stop();
+    } catch (_) {}
+
     if (!isRestart) {
       setState(() {
         _statusMessage = 'Initializing microphone...';
@@ -757,12 +765,13 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
         _isRestarting = false;
       });
 
-      // Start continuous watchdog timer to ensure audio never stops silently
+      // Start continuous watchdog timer to ensure audio never stops or drops
       _watchdogTimer?.cancel();
       _watchdogTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
         if (_isListening && !_isRestarting) {
-          if (!stt.isListening) {
-            log.i('Watchdog detected stopped recognizer while listening is desired. Triggering auto-restart...');
+          final inactiveDuration = DateTime.now().difference(_lastActivityTime);
+          if (!stt.isListening || inactiveDuration > const Duration(seconds: 4)) {
+            log.i('Watchdog detected audio silence/drop ($inactiveDuration). Reviving stream...');
             _safeRestart();
           }
         }
@@ -773,6 +782,12 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
       onStatus: (status) {
         log.i('SpeechToText onStatus: $status (listening=$_isListening, restarting=$_isRestarting)');
         if ((status == 'done' || status == 'notListening') && _isListening && !_isRestarting) {
+          _safeRestart();
+        }
+      },
+      onError: (error) {
+        log.w('SpeechToText onError: ${error.errorMsg} (listening=$_isListening)');
+        if (_isListening && !_isRestarting) {
           _safeRestart();
         }
       },
@@ -826,9 +841,12 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
       });
     }
 
+    _lastActivityTime = DateTime.now();
+
     final success = await stt.startListening(
       localeId: targetLocaleId,
       onResult: (text, isFinal) {
+        _lastActivityTime = DateTime.now();
         if (text.trim().isNotEmpty) {
           if (isFinal) {
             _commitCurrentUtterance(text);
@@ -844,6 +862,7 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
         }
       },
       onSoundLevelChange: (level) {
+        _lastActivityTime = DateTime.now();
         setState(() {
           _currentDbLevel = level;
         });
@@ -858,19 +877,26 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBinding
     }
   }
 
-  /// Safely commits the current phrase and reconnects speech recognition without dropping audio.
+  /// Safely commits the current phrase, clears native audio channel, and reconnects smoothly.
   Future<void> _safeRestart() async {
-    if (!_isListening || _isRestarting) return;
+    if (!_isListening || _isRestarting || !mounted) return;
     _isRestarting = true;
 
-    // Commit any completed utterance before restarting session
+    // 1. Commit any completed utterance before restarting session
     _commitCurrentUtterance();
 
-    log.i('Auto-restarting speech session to maintain infinite continuous dictation...');
-    // Give Android audio hardware 200ms to release the previous session
-    await Future.delayed(const Duration(milliseconds: 200));
+    log.i('Auto-restarting speech session to maintain non-stop continuous dictation...');
+    
+    // 2. Clear native session
+    final stt = ref.read(speechToTextServiceProvider);
+    await stt.cancelListening();
 
-    if (_isListening) {
+    // 3. Give Android audio hardware 150ms to release
+    await Future.delayed(const Duration(milliseconds: 150));
+
+    // 4. Update activity time and restart listening
+    _lastActivityTime = DateTime.now();
+    if (_isListening && mounted) {
       await _startListeningInternal(isRestart: true);
     }
     _isRestarting = false;
