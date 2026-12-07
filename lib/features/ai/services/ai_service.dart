@@ -15,11 +15,17 @@ import 'nvidia_provider.dart';
 
 /// Facade over the configured AI providers with automatic failover.
 class AIService {
-  AIService({required this.primary, this.secondary, required this.replyLength});
+  AIService({
+    required this.primary,
+    this.secondary,
+    required this.replyLength,
+    this.chatTemperature = 0.6,
+  });
 
   final AIProvider primary;
   final AIProvider? secondary;
   final AiReplyLength replyLength;
+  final double chatTemperature;
 
   bool get isConfigured =>
       primary.isConfigured || (secondary?.isConfigured ?? false);
@@ -54,7 +60,7 @@ class AIService {
   Stream<String> streamChat(
     List<AiMessage> history, {
     String? system,
-    double temperature = 0.6,
+    double? temperature,
     int? maxTokens,
   }) async* {
     final chain = _chain;
@@ -75,7 +81,7 @@ class AIService {
         await for (final chunk in provider.streamChat(
           messages: history,
           system: system ?? chatSystemPrompt,
-          temperature: temperature,
+          temperature: temperature ?? chatTemperature,
           maxTokens: tokens,
         )) {
           emitted = true;
@@ -196,5 +202,6 @@ final aiServiceProvider = Provider<AIService>((ref) {
     primary: useGemini ? gemini : nvidia,
     secondary: useGemini ? nvidia : gemini,
     replyLength: s.aiReplyLength,
+    chatTemperature: s.aiTemperature,
   );
 });

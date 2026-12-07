@@ -376,6 +376,18 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
       segments.add(seg);
       _currentId = seg.id;
       idx = segments.length - 1;
+    } else if (_isNewUtterance(segments[idx].source, words)) {
+      // Some recognisers (MIUI, Samsung) start a new phrase inside the same
+      // session without sending a final result. Keep the old line and open a
+      // new one instead of overwriting it.
+      segments[idx] = segments[idx].copyWith(isFinal: true);
+      final oldId = segments[idx].id;
+      final seg = CaptionSegment(id: _nextId++, source: words, time: DateTime.now());
+      segments.add(seg);
+      _currentId = seg.id;
+      idx = segments.length - 1;
+      state = state.copyWith(segments: segments);
+      _requestTranslation(oldId);
     } else {
       segments[idx] = segments[idx].copyWith(source: words);
     }
@@ -388,6 +400,19 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
     state = state.copyWith(segments: segments, status: LiveStatus.listening);
 
     if (result.finalResult || _settings.liveTranslation) _requestTranslation(id);
+  }
+
+  /// True when a partial result is clearly a fresh phrase rather than a
+  /// revision of [previous]: revisions keep the opening words and rarely
+  /// shrink much.
+  static bool _isNewUtterance(String previous, String next) {
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), '');
+    final a = norm(previous).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final b = norm(next).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (a.length < 3 || b.isEmpty) return false;
+    final sharedStart = a.first == b.first || (a.length > 1 && b.length > 1 && a[1] == b[1]);
+    if (sharedStart) return false;
+    return b.length <= a.length * 0.7 || norm(next).length < norm(previous).length * 0.6;
   }
 
   void _finalizeCurrent() {

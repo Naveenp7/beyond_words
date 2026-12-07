@@ -3,11 +3,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/languages.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/database/database_provider.dart';
 import '../../../core/router/route_names.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../reading/providers/reading_providers.dart';
-import '../../reading/services/tts_service.dart';
+import '../../../core/services/tts_service.dart';
+import '../../../shared/widgets/ui_kit.dart';
+import '../../sound/engine/sound_categories.dart';
+import '../../sound/services/sound_monitor.dart';
+import '../../speech/services/live_caption_controller.dart';
+import '../../speech/services/translation_service.dart';
+
+final _recentSoundsProvider = StreamProvider<List<DetectedSound>>(
+  (ref) => ref.watch(appDatabaseProvider).watchRecentDetectedSounds(limit: 4),
+);
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -17,528 +26,445 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final TextEditingController _quickSpeakController = TextEditingController();
-  bool _isSpeaking = false;
+  final _controller = TextEditingController();
+  String _speakLang = 'en';
+  bool _speaking = false;
+  bool _translating = false;
 
-  final List<String> _quickPhrases = [
-    'Hello, how are you?',
-    'I am hard of hearing, please write here.',
-    'Thank you so much!',
-    'Could you please repeat that slowly?',
-    'Where is the nearest help desk?',
+  static const _phrases = [
+    'I am hard of hearing. Please type or speak slowly.',
+    'Could you please repeat that?',
+    'Thank you!',
+    'Please write it down for me.',
+    'I need help.',
+    'Where is the help desk?',
   ];
 
   @override
   void dispose() {
-    _quickSpeakController.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
-  String _getGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
+  String get _greeting {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
-  Future<void> _speakText(String text) async {
-    if (text.trim().isEmpty) return;
-    setState(() => _isSpeaking = true);
-    final tts = ref.read(ttsServiceProvider);
-    await tts.speak(text.trim());
-    if (mounted) {
-      setState(() => _isSpeaking = false);
+  Future<void> _speak(String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    HapticFeedback.lightImpact();
+    setState(() => _speaking = true);
+    var toSpeak = t;
+    final detected = AppLanguages.detect(t).code;
+    if (detected != _speakLang) {
+      setState(() => _translating = true);
+      final r = await ref
+          .read(translationServiceProvider)
+          .translate(text: t, sourceLang: detected, targetLang: _speakLang);
+      toSpeak = r.getOrNull() ?? t;
+      if (mounted) setState(() => _translating = false);
     }
+    await ref.read(ttsServiceProvider).speak(toSpeak, langCode: _speakLang);
+    if (mounted) setState(() => _speaking = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final db = ref.watch(appDatabaseProvider);
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final sound = ref.watch(soundMonitorProvider);
+    final live = ref.watch(liveCaptionProvider);
+    final recent = ref.watch(_recentSoundsProvider).valueOrNull ?? const [];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _getGreeting(),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              'Beyond Words Accessibility Hub',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        toolbarHeight: 68,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => context.pushNamed(RouteNames.settings),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          // ── Quick Communicator (Text to Speech Scratchpad) ──
-          _buildQuickCommunicator(theme),
-          const SizedBox(height: 20),
-
-          // ── Assistant Overview & Highlights ──
-          _buildFeatureHighlights(context, theme),
-          const SizedBox(height: 20),
-
-          // ── Recent Activity Feed ──
-          _buildRecentActivitySection(context, theme, db),
-          const SizedBox(height: 16),
-
-          // ── Accessibility Tips Card ──
-          _buildTipCard(theme),
-        ],
-      ),
-    );
-  }
-
-  /// Quick Communicator Box: For non-verbal or rapid text-to-speech communication.
-  Widget _buildQuickCommunicator(ThemeData theme) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
-        ),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.readingModule.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.record_voice_over_rounded,
-                  color: AppColors.readingModule,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+                child: Row(
                   children: [
-                    Text(
-                      'Quick Communicator (Text-to-Speech)',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _greeting,
+                            style: t.textTheme.titleMedium?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          Text(
+                            'Beyond Words',
+                            style: t.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    Text(
-                      'Type or select a phrase to speak out loud',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    IconButton.filledTonal(
+                      tooltip: 'Settings',
+                      onPressed: () => context.push(RouteNames.settingsPath),
+                      icon: const Icon(Icons.settings_rounded),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Preset Chips
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _quickPhrases.map((phrase) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
-                    label: Text(phrase, style: const TextStyle(fontSize: 12)),
-                    backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                    onPressed: () {
-                      _quickSpeakController.text = phrase;
-                      _speakText(phrase);
-                    },
-                  ),
-                );
-              }).toList(),
             ),
-          ),
-          const SizedBox(height: 10),
-
-          // Input Text Field
-          TextField(
-            controller: _quickSpeakController,
-            maxLines: 2,
-            decoration: InputDecoration(
-              hintText: 'Type any message to speak aloud...',
-              hintStyle: TextStyle(color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)),
-              filled: true,
-              fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-              contentPadding: const EdgeInsets.all(12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+              sliver: SliverList.list(
+                children: [
+                  _SoundHero(state: sound),
+                  const SizedBox(height: 16),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _FeatureTile(
+                            icon: Icons.closed_caption_rounded,
+                            color: const Color(0xFF3D7BFF),
+                            title: 'Live Translate',
+                            subtitle: live.isActive ? 'Listening now' : 'Captions + translation',
+                            active: live.isActive,
+                            onTap: () => context.go(RouteNames.speechPath),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _FeatureTile(
+                            icon: Icons.chrome_reader_mode_rounded,
+                            color: const Color(0xFF00A884),
+                            title: 'Read',
+                            subtitle: 'Scan & listen',
+                            onTap: () => context.go(RouteNames.readingPath),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _FeatureTile(
+                    icon: Icons.auto_awesome_rounded,
+                    color: const Color(0xFF8E5CF7),
+                    title: 'AI Assistant',
+                    subtitle: 'Ask anything, in any language',
+                    wide: true,
+                    onTap: () => context.go(RouteNames.aiPath),
+                  ),
+                  const SizedBox(height: 24),
+                  SectionTitle(
+                    'Speak for me',
+                    action: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.record_voice_over_rounded, size: 18),
+                      label: Text(AppLanguages.byCode(_speakLang).nativeName),
+                      onPressed: () async {
+                        final c = await showLanguagePicker(
+                          context,
+                          selected: _speakLang,
+                          title: 'Speak in',
+                        );
+                        if (c != null) setState(() => _speakLang = c);
+                      },
+                    ),
+                  ),
+                  SurfaceCard(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _controller,
+                                minLines: 1,
+                                maxLines: 4,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: _speak,
+                                decoration: const InputDecoration(
+                                  hintText: 'Type a message to say out loud…',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  filled: false,
+                                ),
+                              ),
+                            ),
+                            IconButton.filled(
+                              tooltip: 'Speak',
+                              onPressed:
+                                  _speaking
+                                      ? () {
+                                        ref.read(ttsServiceProvider).stop();
+                                        setState(() => _speaking = false);
+                                      }
+                                      : () => _speak(_controller.text),
+                              icon:
+                                  _translating
+                                      ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                                      )
+                                      : Icon(
+                                        _speaking ? Icons.stop_rounded : Icons.volume_up_rounded,
+                                      ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children:
+                              _phrases
+                                  .map(
+                                    (p) => ActionChip(
+                                      label: Text(p),
+                                      onPressed: () {
+                                        _controller.text = p;
+                                        _speak(p);
+                                      },
+                                    ),
+                                  )
+                                  .toList(),
+                        ),
+                        if (_speakLang != 'en')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              'English text is translated to ${AppLanguages.nameOf(_speakLang)} before speaking.',
+                              style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SectionTitle(
+                    'Recent sounds',
+                    action: TextButton(
+                      onPressed: () => context.go(RouteNames.soundPath),
+                      child: const Text('See all'),
+                    ),
+                  ),
+                  if (recent.isEmpty)
+                    SurfaceCard(
+                      child: Row(
+                        children: [
+                          Icon(Icons.hearing_rounded, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'No alerts yet. Turn on Sound Awareness to be notified of '
+                              'doorbells, alarms, babies crying and more.',
+                              style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    SurfaceCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children:
+                            recent.map((s) {
+                              final cat =
+                                  s.categoryIndex >= 0 &&
+                                          s.categoryIndex < SoundCategories.all.length
+                                      ? SoundCategories.all[s.categoryIndex]
+                                      : null;
+                              return ListTile(
+                                leading: Text(
+                                  cat?.emoji ?? '🔔',
+                                  style: const TextStyle(fontSize: 26),
+                                ),
+                                title: Text(cat?.name ?? s.label),
+                                subtitle: Text(s.label),
+                                trailing: Text(
+                                  _ago(s.detectedAt),
+                                  style: t.textTheme.labelMedium?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-
-          // Action Buttons (Overflow-safe)
-          Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (_quickSpeakController.text.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _quickSpeakController.clear();
-                    });
-                  },
-                  icon: const Icon(Icons.clear_rounded, size: 16),
-                  label: const Text('Clear'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  ),
-                ),
-              TextButton.icon(
-                onPressed: () {
-                  if (_quickSpeakController.text.trim().isNotEmpty) {
-                    Clipboard.setData(ClipboardData(text: _quickSpeakController.text.trim()));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Copied to clipboard')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isSpeaking
-                    ? null
-                    : () => _speakText(_quickSpeakController.text),
-                icon: Icon(
-                  _isSpeaking ? Icons.volume_up_rounded : Icons.campaign_rounded,
-                  size: 18,
-                ),
-                label: Text(_isSpeaking ? 'Speaking...' : 'Speak Aloud'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.readingModule,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// Feature highlights showing real status and quick launch.
-  Widget _buildFeatureHighlights(BuildContext context, ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'ACCESSIBILITY TOOLS',
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.0,
-            color: theme.colorScheme.onSurfaceVariant,
+  static String _ago(DateTime d) {
+    final diff = DateTime.now().difference(d);
+    if (diff.inSeconds < 60) return 'now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+}
+
+class _SoundHero extends ConsumerWidget {
+  const _SoundHero({required this.state});
+  final SoundMonitorState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final on = state.isActive;
+    final paused = state.status == SoundMonitorStatus.paused;
+    final bg = on ? cs.primary : cs.surfaceContainerHigh;
+    final fg = on ? cs.onPrimary : cs.onSurface;
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(28),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.go(RouteNames.soundPath),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.hearing_rounded, color: fg, size: 22),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Sound Awareness',
+                          style: t.textTheme.titleMedium?.copyWith(
+                            color: fg,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      !on
+                          ? 'Off — tap to protect yourself'
+                          : paused
+                          ? 'Paused while Live Translate listens'
+                          : state.alertCount == 0
+                          ? 'Listening in the background'
+                          : '${state.alertCount} alert${state.alertCount == 1 ? '' : 's'} this session',
+                      style: t.textTheme.bodyLarge?.copyWith(color: fg.withValues(alpha: 0.9)),
+                    ),
+                    if (on && state.topSounds.isNotEmpty && !paused) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Hearing: ${state.topSounds.first.key}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.textTheme.bodySmall?.copyWith(color: fg.withValues(alpha: 0.8)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Switch(
+                value: on,
+                onChanged: (v) async {
+                  HapticFeedback.mediumImpact();
+                  final m = ref.read(soundMonitorProvider.notifier);
+                  if (!v) {
+                    await m.stop();
+                    return;
+                  }
+                  final r = await m.start();
+                  if (!context.mounted) return;
+                  if (r == StartResult.micDenied) {
+                    showAppSnack(context, 'Microphone permission is needed.');
+                  } else if (r == StartResult.failed) {
+                    showAppSnack(context, 'Could not start sound awareness.');
+                  }
+                },
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            // Speech & Live Translation Card
-            Expanded(
-              child: _buildToolCard(
-                theme: theme,
-                title: 'Live Speech',
-                subtitle: 'Malayalam ⇄ English continuous dictation & translation',
-                icon: Icons.mic_rounded,
-                accentColor: AppColors.speechModule,
-                lightColor: AppColors.speechModuleLight,
-                onTap: () => context.goNamed(RouteNames.speech),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Sound Awareness Card
-            Expanded(
-              child: _buildToolCard(
-                theme: theme,
-                title: 'Sound Alerts',
-                subtitle: 'Real-time detection for alarms, doorbells & sirens',
-                icon: Icons.hearing_rounded,
-                accentColor: AppColors.soundModule,
-                lightColor: AppColors.soundModuleLight,
-                onTap: () => context.goNamed(RouteNames.sound),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            // Reading & OCR Card
-            Expanded(
-              child: _buildToolCard(
-                theme: theme,
-                title: 'OCR & Reader',
-                subtitle: 'Camera scan text with Dyslexia fonts & TTS reading',
-                icon: Icons.document_scanner_rounded,
-                accentColor: AppColors.readingModule,
-                lightColor: AppColors.readingModuleLight,
-                onTap: () => context.goNamed(RouteNames.reading),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // AI Assistant Card
-            Expanded(
-              child: _buildToolCard(
-                theme: theme,
-                title: 'AI Assistant',
-                subtitle: 'Summarize, explain & chat with Llama 3.2 Vision',
-                icon: Icons.smart_toy_rounded,
-                accentColor: AppColors.aiModule,
-                lightColor: AppColors.aiModuleLight,
-                onTap: () => context.goNamed(RouteNames.ai),
-              ),
-            ),
-          ],
-        ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _buildToolCard({
-    required ThemeData theme,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    required Color lightColor,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
+class _FeatureTile extends StatelessWidget {
+  const _FeatureTile({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.active = false,
+    this.wide = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool active;
+  final bool wide;
+
+  static Widget _wrap(bool wide, Widget child) => wide ? Expanded(child: child) : child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final content = [
+      IconBadge(icon: icon, color: color, size: 48),
+      SizedBox(width: wide ? 14 : 0, height: wide ? 0 : 14),
+      _wrap(
+        wide,
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: lightColor,
-                  child: Icon(icon, color: accentColor, size: 18),
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  size: 16,
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(height: 4),
+            Text(title, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
             Text(
               subtitle,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: theme.colorScheme.onSurfaceVariant,
-                height: 1.25,
-              ),
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  /// Recent Captions & Documents Activity Feed from Local Database
-  Widget _buildRecentActivitySection(BuildContext context, ThemeData theme, AppDatabase db) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'RECENT CAPTIONS & ACTIVITY',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.0,
-                color: theme.colorScheme.onSurfaceVariant,
+      if (wide) Icon(Icons.chevron_right_rounded, color: t.colorScheme.onSurfaceVariant),
+    ];
+    return SurfaceCard(
+      onTap: onTap,
+      borderColor: active ? color : null,
+      child:
+          wide
+              ? Row(children: content)
+              : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: content,
               ),
-            ),
-            TextButton(
-              onPressed: () => context.goNamed(RouteNames.speech),
-              child: const Text('View All', style: TextStyle(fontSize: 12)),
-            ),
-          ],
-        ),
-        StreamBuilder<List<CaptionEntry>>(
-          stream: db.watchAllCaptions(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()));
-            }
-
-            final items = snapshot.data ?? [];
-            if (items.isEmpty) {
-              return Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Center(
-                  child: Text(
-                    'No captions saved yet. Start captioning in the Speech Assistant!',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            final recentItems = items.take(2).toList();
-            return Column(
-              children: recentItems.map((item) {
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  elevation: 0,
-                  color: theme.colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                  ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                    leading: const CircleAvatar(
-                      backgroundColor: AppColors.speechModuleLight,
-                      child: Icon(Icons.closed_caption_rounded, color: AppColors.speechModule, size: 20),
-                    ),
-                    title: Text(
-                      item.originalText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                    subtitle: item.translatedText != null
-                      ? Text(
-                          '➔ ${item.translatedText}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.colorScheme.secondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        )
-                      : null,
-                    trailing: IconButton(
-                      icon: const Icon(Icons.volume_up_rounded, size: 20),
-                      tooltip: 'Speak translation',
-                      onPressed: () {
-                        final textToSpeak = item.translatedText ?? item.originalText;
-                        _speakText(textToSpeak);
-                      },
-                    ),
-                    onTap: () => context.goNamed(RouteNames.speech),
-                  ),
-                );
-              }).toList(),
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTipCard(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.secondary.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.lightbulb_outline_rounded,
-            color: theme.colorScheme.secondary,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Tip: You can swap Malayalam & English speech translation instantly using the ⇄ button in Speech Assistant.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-                height: 1.35,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
