@@ -32,9 +32,13 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
     try {
       final file = await ocr.pick(camera: camera);
       if (file == null) return;
-      setState(() => _busy = mode == ScanMode.ai
-          ? 'Reading text with AI…\nWorks with Indian languages'
-          : 'Extracting text…');
+      setState(
+        () =>
+            _busy =
+                mode == ScanMode.ai
+                    ? 'Reading text with AI…\nWorks with Indian languages'
+                    : 'Extracting text…',
+      );
       final result = await ocr.extract(file, mode);
       if (!mounted) return;
       setState(() => _busy = null);
@@ -42,7 +46,9 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
         success: (text) async {
           final lang = AppLanguages.detect(text);
           final now = DateTime.now();
-          final id = await ref.read(appDatabaseProvider).insertOcrEntry(
+          final id = await ref
+              .read(appDatabaseProvider)
+              .insertOcrEntry(
                 OcrEntriesCompanion.insert(
                   imagePath: file.path,
                   extractedText: text,
@@ -56,9 +62,11 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
       );
     } on PlatformException catch (e) {
       setState(() => _busy = null);
-      _showError(e.code == 'camera_access_denied'
-          ? 'Camera permission is needed to scan text.'
-          : 'Could not open ${camera ? 'camera' : 'gallery'}: ${e.message}');
+      _showError(
+        e.code == 'camera_access_denied'
+            ? 'Camera permission is needed to scan text.'
+            : 'Could not open ${camera ? 'camera' : 'gallery'}: ${e.message}',
+      );
     } catch (e) {
       setState(() => _busy = null);
       _showError('Something went wrong: $e');
@@ -73,21 +81,20 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
 
   void _open(String text, String title, int? id) {
     Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => ReadingViewScreen(text: text, title: title, entryId: id),
-      ),
+      MaterialPageRoute(builder: (_) => ReadingViewScreen(text: text, title: title, entryId: id)),
     );
   }
 
   void _showError(String msg) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.find_in_page_outlined, size: 36),
-        title: const Text('Could not read text'),
-        content: Text(msg),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
-      ),
+      builder:
+          (ctx) => AlertDialog(
+            icon: const Icon(Icons.find_in_page_outlined, size: 36),
+            title: const Text('Could not read text'),
+            content: Text(msg),
+            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+          ),
     );
   }
 
@@ -98,46 +105,51 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
     final text = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Type or paste text', style: Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 6,
-              maxLines: 12,
-              decoration: const InputDecoration(hintText: 'Any language — English, മലയാളം, हिन्दी, தமிழ்…'),
-            ),
-            const SizedBox(height: 12),
-            Row(
+      builder:
+          (ctx) => Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if ((clip?.text ?? '').trim().isNotEmpty)
-                  TextButton.icon(
-                    icon: const Icon(Icons.content_paste_rounded),
-                    label: const Text('Paste'),
-                    onPressed: () => controller.text = clip!.text!,
+                Text('Type or paste text', style: Theme.of(ctx).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 6,
+                  maxLines: 12,
+                  decoration: const InputDecoration(
+                    hintText: 'Any language — English, മലയാളം, हिन्दी, தமிழ்…',
                   ),
-                const Spacer(),
-                FilledButton.icon(
-                  icon: const Icon(Icons.chrome_reader_mode_rounded),
-                  label: const Text('Open reader'),
-                  onPressed: () => Navigator.pop(ctx, controller.text),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if ((clip?.text ?? '').trim().isNotEmpty)
+                      TextButton.icon(
+                        icon: const Icon(Icons.content_paste_rounded),
+                        label: const Text('Paste'),
+                        onPressed: () => controller.text = clip!.text!,
+                      ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      icon: const Icon(Icons.chrome_reader_mode_rounded),
+                      label: const Text('Open reader'),
+                      onPressed: () => Navigator.pop(ctx, controller.text),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
     );
     if (text == null || text.trim().isEmpty || !mounted) return;
     final now = DateTime.now();
     final title = _titleFrom(text, now);
-    final id = await ref.read(appDatabaseProvider).insertOcrEntry(
+    final id = await ref
+        .read(appDatabaseProvider)
+        .insertOcrEntry(
           OcrEntriesCompanion.insert(
             imagePath: '',
             extractedText: text.trim(),
@@ -197,28 +209,31 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                 },
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _ActionTile(
-                      icon: Icons.document_scanner_rounded,
-                      title: 'Scan with camera',
-                      subtitle: 'Books, letters, signs',
-                      color: AppColors.readingModule,
-                      onTap: () => _scan(camera: true),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _ActionTile(
+                        icon: Icons.document_scanner_rounded,
+                        title: 'Scan with camera',
+                        subtitle: 'Books, letters, signs',
+                        color: AppColors.readingModule,
+                        onTap: () => _scan(camera: true),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _ActionTile(
-                      icon: Icons.photo_library_rounded,
-                      title: 'From gallery',
-                      subtitle: 'Screenshots, photos',
-                      color: AppColors.info,
-                      onTap: () => _scan(camera: false),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _ActionTile(
+                        icon: Icons.photo_library_rounded,
+                        title: 'From gallery',
+                        subtitle: 'Screenshots, photos',
+                        color: AppColors.info,
+                        onTap: () => _scan(camera: false),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               SurfaceCard(
@@ -231,11 +246,16 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Type or paste text',
-                              style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                          Text('Open any text in the reader',
-                              style: t.textTheme.bodySmall
-                                  ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                          Text(
+                            'Type or paste text',
+                            style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Open any text in the reader',
+                            style: t.textTheme.bodySmall?.copyWith(
+                              color: t.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -252,16 +272,18 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                     children: [
                       SectionTitle(
                         'Your documents',
-                        action: items.isEmpty
-                            ? null
-                            : Text('${items.length}', style: t.textTheme.labelLarge),
+                        action:
+                            items.isEmpty
+                                ? null
+                                : Text('${items.length}', style: t.textTheme.labelLarge),
                       ),
                       if (items.isEmpty)
                         const SurfaceCard(
                           child: EmptyHint(
                             icon: Icons.menu_book_outlined,
                             title: 'No documents yet',
-                            message: 'Scanned and pasted text is saved here so you can read it again.',
+                            message:
+                                'Scanned and pasted text is saved here so you can read it again.',
                           ),
                         )
                       else
@@ -278,7 +300,10 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                                   color: t.colorScheme.errorContainer,
                                   borderRadius: BorderRadius.circular(20),
                                 ),
-                                child: Icon(Icons.delete_rounded, color: t.colorScheme.onErrorContainer),
+                                child: Icon(
+                                  Icons.delete_rounded,
+                                  color: t.colorScheme.onErrorContainer,
+                                ),
                               ),
                               onDismissed: (_) => db.deleteOcrEntry(e.id),
                               child: SurfaceCard(
@@ -287,9 +312,10 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                                 child: Row(
                                   children: [
                                     IconBadge(
-                                      icon: e.imagePath.isEmpty
-                                          ? Icons.notes_rounded
-                                          : Icons.image_outlined,
+                                      icon:
+                                          e.imagePath.isEmpty
+                                              ? Icons.notes_rounded
+                                              : Icons.image_outlined,
                                       color: AppColors.readingModule,
                                       size: 40,
                                     ),
@@ -302,8 +328,9 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                                             e.title ?? 'Document',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: t.textTheme.titleSmall
-                                                ?.copyWith(fontWeight: FontWeight.w700),
+                                            style: t.textTheme.titleSmall?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
@@ -311,7 +338,8 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
                                             '${e.extractedText.split(RegExp(r'\s+')).length} words · '
                                             '${e.createdAt.day}/${e.createdAt.month}',
                                             style: t.textTheme.bodySmall?.copyWith(
-                                                color: t.colorScheme.onSurfaceVariant),
+                                              color: t.colorScheme.onSurfaceVariant,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -383,8 +411,10 @@ class _ActionTile extends StatelessWidget {
           const SizedBox(height: 14),
           Text(title, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
-          Text(subtitle,
-              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          Text(
+            subtitle,
+            style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );

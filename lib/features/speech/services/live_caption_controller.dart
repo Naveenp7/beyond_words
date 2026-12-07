@@ -50,17 +50,16 @@ class CaptionSegment {
     bool? isFinal,
     bool? translating,
     bool? failed,
-  }) =>
-      CaptionSegment(
-        id: id,
-        source: source ?? this.source,
-        translation: translation ?? this.translation,
-        isFinal: isFinal ?? this.isFinal,
-        translating: translating ?? this.translating,
-        failed: failed ?? this.failed,
-        isReply: isReply,
-        time: time,
-      );
+  }) => CaptionSegment(
+    id: id,
+    source: source ?? this.source,
+    translation: translation ?? this.translation,
+    isFinal: isFinal ?? this.isFinal,
+    translating: translating ?? this.translating,
+    failed: failed ?? this.failed,
+    isReply: isReply,
+    time: time,
+  );
 }
 
 class LiveCaptionState {
@@ -91,18 +90,18 @@ class LiveCaptionState {
     bool clearError = false,
     DateTime? startedAt,
     bool clearStart = false,
-  }) =>
-      LiveCaptionState(
-        status: status ?? this.status,
-        segments: segments ?? this.segments,
-        level: level ?? this.level,
-        error: clearError ? null : (error ?? this.error),
-        startedAt: clearStart ? null : (startedAt ?? this.startedAt),
-      );
+  }) => LiveCaptionState(
+    status: status ?? this.status,
+    segments: segments ?? this.segments,
+    level: level ?? this.level,
+    error: clearError ? null : (error ?? this.error),
+    startedAt: clearStart ? null : (startedAt ?? this.startedAt),
+  );
 }
 
-final liveCaptionProvider =
-    NotifierProvider<LiveCaptionController, LiveCaptionState>(LiveCaptionController.new);
+final liveCaptionProvider = NotifierProvider<LiveCaptionController, LiveCaptionState>(
+  LiveCaptionController.new,
+);
 
 /// Continuous speech recognition with live, line-by-line translation.
 ///
@@ -144,8 +143,7 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
         unawaited(_stt.cancel());
         _scheduleRestart(const Duration(milliseconds: 200));
       }
-      if (prev.speechTarget != next.speechTarget ||
-          prev.speechSource != next.speechSource) {
+      if (prev.speechTarget != next.speechTarget || prev.speechSource != next.speechSource) {
         unawaited(retranslateAll());
       }
     });
@@ -183,7 +181,8 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
       await ref.read(soundMonitorProvider.notifier).resumeAfterSpeech();
       state = state.copyWith(
         status: LiveStatus.error,
-        error: 'Speech recognition is not available. Install or update '
+        error:
+            'Speech recognition is not available. Install or update '
             '"Speech Recognition & Synthesis by Google" from the Play Store.',
       );
       return;
@@ -298,8 +297,7 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
     if (status == SpeechToText.listeningStatus) {
       _consecutiveErrors = 0;
       state = state.copyWith(status: LiveStatus.listening, clearError: true);
-    } else if (status == SpeechToText.doneStatus ||
-        status == SpeechToText.notListeningStatus) {
+    } else if (status == SpeechToText.doneStatus || status == SpeechToText.notListeningStatus) {
       if (status == SpeechToText.doneStatus) _finalizeCurrent();
       _scheduleRestart(const Duration(milliseconds: 120));
     }
@@ -318,8 +316,9 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
     _consecutiveErrors++;
     final delay = switch (msg) {
       'error_busy' || 'error_recognizer_busy' => const Duration(milliseconds: 500),
-      'error_network' || 'error_network_timeout' || 'error_server' =>
-        Duration(milliseconds: 800 * _consecutiveErrors.clamp(1, 6)),
+      'error_network' ||
+      'error_network_timeout' ||
+      'error_server' => Duration(milliseconds: 800 * _consecutiveErrors.clamp(1, 6)),
       'error_language_not_supported' || 'error_language_unavailable' => null,
       'error_permission' || 'error_insufficient_permissions' => null,
       _ => const Duration(milliseconds: 400),
@@ -329,11 +328,12 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
       _watchdog?.cancel();
       state = state.copyWith(
         status: LiveStatus.error,
-        error: msg.contains('language')
-            ? '${AppLanguages.nameOf(_settings.speechSource)} speech recognition is not '
-                'available on this phone. Open Google app → Settings → Voice → '
-                'Offline speech recognition / Languages to add it.'
-            : 'Microphone permission was denied.',
+        error:
+            msg.contains('language')
+                ? '${AppLanguages.nameOf(_settings.speechSource)} speech recognition is not '
+                    'available on this phone. Open Google app → Settings → Voice → '
+                    'Offline speech recognition / Languages to add it.'
+                : 'Microphone permission was denied.',
       );
       unawaited(ref.read(soundMonitorProvider.notifier).resumeAfterSpeech());
       return;
@@ -406,7 +406,8 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
   /// revision of [previous]: revisions keep the opening words and rarely
   /// shrink much.
   static bool _isNewUtterance(String previous, String next) {
-    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), '');
+    String norm(String s) =>
+        s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), '');
     final a = norm(previous).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final b = norm(next).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     if (a.length < 3 || b.isEmpty) return false;
@@ -448,24 +449,19 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
     final from = seg.isReply ? settings.speechTarget : settings.speechSource;
     final to = seg.isReply ? settings.speechSource : settings.speechTarget;
     final text = seg.source;
-    final res = await ref.read(translationServiceProvider).translate(
-          text: text,
-          sourceLang: from,
-          targetLang: to,
-        );
+    final res = await ref
+        .read(translationServiceProvider)
+        .translate(text: text, sourceLang: from, targetLang: to);
     _inflight[id] = false;
 
     final latest = _segment(id);
     if (latest == null) return;
     res.when(
-      success: (t) => _update(
-        id,
-        (s) => s.copyWith(translation: t, translating: false, failed: false),
-      ),
-      failure: (m, _) => _update(
-        id,
-        (s) => s.copyWith(translating: false, failed: s.translation.isEmpty),
-      ),
+      success:
+          (t) => _update(id, (s) => s.copyWith(translation: t, translating: false, failed: false)),
+      failure:
+          (m, _) =>
+              _update(id, (s) => s.copyWith(translating: false, failed: s.translation.isEmpty)),
     );
     // Newer words arrived while translating → translate the latest text.
     if (_dirty[id] == true || (latest.source != text && latest.isFinal)) {
@@ -548,12 +544,12 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
     if (segs.isEmpty) return false;
     final settings = _settings;
     final original = segs.map((s) => s.isReply ? '↩ ${s.source}' : s.source).join('\n');
-    final translated = segs
-        .map((s) => s.isReply ? '↩ ${s.translation}' : s.translation)
-        .join('\n');
+    final translated = segs.map((s) => s.isReply ? '↩ ${s.translation}' : s.translation).join('\n');
     final started = state.startedAt ?? segs.first.time;
     try {
-      await ref.read(appDatabaseProvider).insertCaption(
+      await ref
+          .read(appDatabaseProvider)
+          .insertCaption(
             CaptionEntriesCompanion.insert(
               originalText: original,
               translatedText: Value(translated.trim().isEmpty ? null : translated),
@@ -580,9 +576,7 @@ class LiveCaptionController extends Notifier<LiveCaptionState> {
         CaptionSegment(
           id: _nextId++,
           source: isReply ? src[i].substring(2) : src[i],
-          translation: i < tr.length
-              ? (tr[i].startsWith('↩ ') ? tr[i].substring(2) : tr[i])
-              : '',
+          translation: i < tr.length ? (tr[i].startsWith('↩ ') ? tr[i].substring(2) : tr[i]) : '',
           isFinal: true,
           isReply: isReply,
           time: entry.createdAt,
