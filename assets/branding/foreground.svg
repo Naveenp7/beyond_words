@@ -20,7 +20,7 @@
     <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#1B1050" flood-opacity="0.35"/>
   </filter>
 </defs>
-<g transform="translate(512 512) scale(0.8) translate(-512 -512)">
+<g transform="translate(512 512) scale(0.92) translate(-512 -512)">
 <g transform="translate(0,-24)">
   <path fill="#FFFFFF" filter="url(#shadow)" d="M382 262H642A150 150 0 0 1 792 412V552A150 150 0 0 1 642 702H452L338 792Q306 816 310 776L318 694A150 150 0 0 1 232 552V412A150 150 0 0 1 382 262Z"/>
   <g fill="url(#bar)">

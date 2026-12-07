@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
 <defs><mask id="cut"><rect width="1024" height="1024" fill="#fff"/><g fill="#000" transform="translate(0,0)"><rect x="330" y="432" width="48" height="100" rx="24"/><rect x="410" y="382" width="48" height="200" rx="24"/><rect x="490" y="332" width="48" height="300" rx="24"/><rect x="570" y="382" width="48" height="200" rx="24"/><rect x="650" y="432" width="48" height="100" rx="24"/></g></mask></defs>
-<g transform="translate(512 512) scale(0.8) translate(-512 -512)">
+<g transform="translate(512 512) scale(0.92) translate(-512 -512)">
 <g transform="translate(0,-24)">
   <path fill="#FFFFFF" mask="url(#cut)" d="M382 262H642A150 150 0 0 1 792 412V552A150 150 0 0 1 642 702H452L338 792Q306 816 310 776L318 694A150 150 0 0 1 232 552V412A150 150 0 0 1 382 262Z"/>
   <g fill="none">
