@@ -1,51 +1,45 @@
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/constants/app_constants.dart';
-import '../../../core/database/app_database.dart';
-import '../../../core/utils/logger.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../settings/providers/settings_providers.dart';
 
-part 'reading_providers.g.dart';
+export '../../../core/database/database_provider.dart' show appDatabaseProvider;
 
-@riverpod
-AppDatabase appDatabase(AppDatabaseRef ref) {
-  final db = AppDatabase();
-  ref.onDispose(db.close);
-  return db;
-}
-
-/// Personalization themes for reading view.
+/// Page colours for the reading view.
 enum ReadingTheme {
-  light,
-  dark,
-  sepia,
+  paper('Paper', Color(0xFFFFFFFF), Color(0xFF1A1C2E)),
+  cream('Cream', Color(0xFFFDF6E3), Color(0xFF2E2A24)),
+  sepia('Sepia', AppColors.sepiaBackground, AppColors.sepiaText),
+  mint('Mint', Color(0xFFE8F5E9), Color(0xFF1B2E1F)),
+  sky('Sky', Color(0xFFE3F2FD), Color(0xFF102A43)),
+  dark('Night', Color(0xFF15171F), Color(0xFFE8E8EE));
+
+  const ReadingTheme(this.label, this.background, this.text);
+  final String label;
+  final Color background;
+  final Color text;
 }
 
-/// Highlight options during active reading.
-enum HighlightMode {
-  none,
-  word,
-  sentence,
-  paragraph,
-}
-
-/// Holds all personalization preferences for the reading workspace.
+/// Holds all personalisation preferences for the reading view.
 class ReadingPreferencesState {
   const ReadingPreferencesState({
-    required this.fontFamily,
-    required this.fontSize,
-    required this.lineHeight,
-    required this.letterSpacing,
-    required this.wordSpacing,
-    required this.readingTheme,
-    required this.showReadingRuler,
-    required this.readingRulerHeight,
-    required this.readingRulerPosition,
-    required this.highlightMode,
-    required this.readingSpeed,
+    this.useDyslexicFont = false,
+    this.fontSize = 20,
+    this.lineHeight = 1.6,
+    this.letterSpacing = 0.3,
+    this.wordSpacing = 1.0,
+    this.readingTheme = ReadingTheme.paper,
+    this.showReadingRuler = false,
+    this.readingRulerHeight = 56,
+    this.readingRulerPosition = 220,
+    this.bionicReading = false,
+    this.readingSpeed = 1.0,
+    this.pitch = 1.0,
   });
 
-  final String fontFamily;
+  final bool useDyslexicFont;
   final double fontSize;
   final double lineHeight;
   final double letterSpacing;
@@ -54,11 +48,16 @@ class ReadingPreferencesState {
   final bool showReadingRuler;
   final double readingRulerHeight;
   final double readingRulerPosition;
-  final HighlightMode highlightMode;
+  final bool bionicReading;
+
+  /// 0.5 – 2.0 (1.0 = normal).
   final double readingSpeed;
+  final double pitch;
+
+  String? get fontFamily => useDyslexicFont ? 'OpenDyslexic' : null;
 
   ReadingPreferencesState copyWith({
-    String? fontFamily,
+    bool? useDyslexicFont,
     double? fontSize,
     double? lineHeight,
     double? letterSpacing,
@@ -67,11 +66,12 @@ class ReadingPreferencesState {
     bool? showReadingRuler,
     double? readingRulerHeight,
     double? readingRulerPosition,
-    HighlightMode? highlightMode,
+    bool? bionicReading,
     double? readingSpeed,
+    double? pitch,
   }) {
     return ReadingPreferencesState(
-      fontFamily: fontFamily ?? this.fontFamily,
+      useDyslexicFont: useDyslexicFont ?? this.useDyslexicFont,
       fontSize: fontSize ?? this.fontSize,
       lineHeight: lineHeight ?? this.lineHeight,
       letterSpacing: letterSpacing ?? this.letterSpacing,
@@ -80,124 +80,103 @@ class ReadingPreferencesState {
       showReadingRuler: showReadingRuler ?? this.showReadingRuler,
       readingRulerHeight: readingRulerHeight ?? this.readingRulerHeight,
       readingRulerPosition: readingRulerPosition ?? this.readingRulerPosition,
-      highlightMode: highlightMode ?? this.highlightMode,
+      bionicReading: bionicReading ?? this.bionicReading,
       readingSpeed: readingSpeed ?? this.readingSpeed,
+      pitch: pitch ?? this.pitch,
     );
   }
 }
 
-@riverpod
-class ReadingPreferences extends _$ReadingPreferences {
+final readingPreferencesProvider =
+    NotifierProvider<ReadingPreferences, ReadingPreferencesState>(
+  ReadingPreferences.new,
+);
+
+class ReadingPreferences extends Notifier<ReadingPreferencesState> {
+  static const _k = 'reading.';
+
   @override
   ReadingPreferencesState build() {
-    _loadPreferences();
-    return const ReadingPreferencesState(
-      fontFamily: 'Inter',
-      fontSize: 18.0,
-      lineHeight: 1.5,
-      letterSpacing: 0.0,
-      wordSpacing: 0.0,
-      readingTheme: ReadingTheme.light,
-      showReadingRuler: false,
-      readingRulerHeight: 40.0,
-      readingRulerPosition: 200.0,
-      highlightMode: HighlightMode.none,
-      readingSpeed: 1.0,
+    final p = ref.watch(sharedPrefsProvider);
+    const d = ReadingPreferencesState();
+    return ReadingPreferencesState(
+      useDyslexicFont: p.getBool('${_k}dyslexic') ?? d.useDyslexicFont,
+      fontSize: p.getDouble('${_k}fontSize') ?? d.fontSize,
+      lineHeight: p.getDouble('${_k}lineHeight') ?? d.lineHeight,
+      letterSpacing: p.getDouble('${_k}letterSpacing') ?? d.letterSpacing,
+      wordSpacing: p.getDouble('${_k}wordSpacing') ?? d.wordSpacing,
+      readingTheme: ReadingTheme.values.firstWhere(
+        (t) => t.name == p.getString('${_k}theme'),
+        orElse: () => d.readingTheme,
+      ),
+      showReadingRuler: p.getBool('${_k}ruler') ?? d.showReadingRuler,
+      readingRulerHeight: p.getDouble('${_k}rulerHeight') ?? d.readingRulerHeight,
+      readingRulerPosition: p.getDouble('${_k}rulerPos') ?? d.readingRulerPosition,
+      bionicReading: p.getBool('${_k}bionic') ?? d.bionicReading,
+      readingSpeed: p.getDouble('${_k}speed') ?? d.readingSpeed,
+      pitch: p.getDouble('${_k}pitch') ?? d.pitch,
     );
   }
 
-  Future<void> _loadPreferences() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      state = ReadingPreferencesState(
-        fontFamily: prefs.getString(AppConstants.prefFontFamily) ?? 'Inter',
-        fontSize: prefs.getDouble(AppConstants.prefFontScale) != null
-            ? (prefs.getDouble(AppConstants.prefFontScale)! * 18.0)
-            : 18.0,
-        lineHeight: prefs.getDouble(AppConstants.prefLineHeight) ?? 1.5,
-        letterSpacing: prefs.getDouble(AppConstants.prefLetterSpacing) ?? 0.0,
-        wordSpacing: prefs.getDouble(AppConstants.prefWordSpacing) ?? 0.0,
-        readingTheme: ReadingTheme.values.firstWhere(
-          (t) => t.name == prefs.getString(AppConstants.prefReadingTheme),
-          orElse: () => ReadingTheme.light,
-        ),
-        showReadingRuler: prefs.getBool('show_reading_ruler') ?? false,
-        readingRulerHeight: prefs.getDouble('reading_ruler_height') ?? 40.0,
-        readingRulerPosition: prefs.getDouble('reading_ruler_position') ?? 200.0,
-        highlightMode: HighlightMode.values.firstWhere(
-          (m) => m.name == prefs.getString('highlight_mode'),
-          orElse: () => HighlightMode.none,
-        ),
-        readingSpeed: prefs.getDouble(AppConstants.prefReadingSpeed) ?? 1.0,
-      );
-    } catch (e) {
-      log.e('Failed to load reading preferences', error: e);
-    }
+  SharedPreferences get _p => ref.read(sharedPrefsProvider);
+
+  void setDyslexicFont(bool v) {
+    state = state.copyWith(useDyslexicFont: v);
+    _p.setBool('${_k}dyslexic', v);
   }
 
-  Future<void> updateFontFamily(String family) async {
-    state = state.copyWith(fontFamily: family);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(AppConstants.prefFontFamily, family);
+  void setFontSize(double v) {
+    state = state.copyWith(fontSize: v);
+    _p.setDouble('${_k}fontSize', v);
   }
 
-  Future<void> updateFontSize(double size) async {
-    state = state.copyWith(fontSize: size);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(AppConstants.prefFontScale, size / 18.0);
+  void setLineHeight(double v) {
+    state = state.copyWith(lineHeight: v);
+    _p.setDouble('${_k}lineHeight', v);
   }
 
-  Future<void> updateLineHeight(double height) async {
-    state = state.copyWith(lineHeight: height);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(AppConstants.prefLineHeight, height);
+  void setLetterSpacing(double v) {
+    state = state.copyWith(letterSpacing: v);
+    _p.setDouble('${_k}letterSpacing', v);
   }
 
-  Future<void> updateLetterSpacing(double spacing) async {
-    state = state.copyWith(letterSpacing: spacing);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(AppConstants.prefLetterSpacing, spacing);
+  void setWordSpacing(double v) {
+    state = state.copyWith(wordSpacing: v);
+    _p.setDouble('${_k}wordSpacing', v);
   }
 
-  Future<void> updateWordSpacing(double spacing) async {
-    state = state.copyWith(wordSpacing: spacing);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(AppConstants.prefWordSpacing, spacing);
+  void setTheme(ReadingTheme v) {
+    state = state.copyWith(readingTheme: v);
+    _p.setString('${_k}theme', v.name);
   }
 
-  Future<void> updateReadingTheme(ReadingTheme theme) async {
-    state = state.copyWith(readingTheme: theme);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(AppConstants.prefReadingTheme, theme.name);
+  void setRuler(bool v) {
+    state = state.copyWith(showReadingRuler: v);
+    _p.setBool('${_k}ruler', v);
   }
 
-  Future<void> toggleReadingRuler(bool show) async {
-    state = state.copyWith(showReadingRuler: show);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('show_reading_ruler', show);
+  void setRulerHeight(double v) {
+    state = state.copyWith(readingRulerHeight: v);
+    _p.setDouble('${_k}rulerHeight', v);
   }
 
-  Future<void> updateReadingRulerHeight(double height) async {
-    state = state.copyWith(readingRulerHeight: height);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('reading_ruler_height', height);
+  void setRulerPosition(double v) {
+    state = state.copyWith(readingRulerPosition: v);
+    _p.setDouble('${_k}rulerPos', v);
   }
 
-  Future<void> updateReadingRulerPosition(double pos) async {
-    state = state.copyWith(readingRulerPosition: pos);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('reading_ruler_position', pos);
+  void setBionic(bool v) {
+    state = state.copyWith(bionicReading: v);
+    _p.setBool('${_k}bionic', v);
   }
 
-  Future<void> updateHighlightMode(HighlightMode mode) async {
-    state = state.copyWith(highlightMode: mode);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('highlight_mode', mode.name);
+  void setSpeed(double v) {
+    state = state.copyWith(readingSpeed: v);
+    _p.setDouble('${_k}speed', v);
   }
 
-  Future<void> updateReadingSpeed(double speed) async {
-    state = state.copyWith(readingSpeed: speed);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(AppConstants.prefReadingSpeed, speed);
+  void setPitch(double v) {
+    state = state.copyWith(pitch: v);
+    _p.setDouble('${_k}pitch', v);
   }
 }

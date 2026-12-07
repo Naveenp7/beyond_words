@@ -1,23 +1,18 @@
-import 'dart:async';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:record/record.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../../core/constants/ui_constants.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/database/database_provider.dart';
 import '../../../core/router/route_names.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/logger.dart';
-import '../../reading/providers/reading_providers.dart';
-import '../../../shared/widgets/accessible_button.dart';
-import '../../../shared/widgets/accessible_card.dart';
-import '../../../shared/widgets/loading_indicator.dart';
-import '../services/alert_service.dart';
-import '../services/sound_classifier_service.dart';
-import '../../../core/services/audio_recorder_provider.dart';
+import '../../../shared/widgets/ui_kit.dart';
+import '../../settings/providers/settings_providers.dart';
+import '../engine/sound_categories.dart';
+import '../services/sound_monitor.dart';
 
 class SoundScreen extends ConsumerStatefulWidget {
   const SoundScreen({super.key});
@@ -27,259 +22,86 @@ class SoundScreen extends ConsumerStatefulWidget {
 }
 
 class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingObserver {
-  bool _isMonitoring = false;
-  bool _isInitializing = false;
-  bool _showEmergencyOverlay = false;
-  String _activeAlertSound = '';
-  String? _statusMessage;
-  
-  StreamSubscription<Uint8List>? _audioSubscription;
-  final List<double> _audioBuffer = [];
-  static const int _targetSampleCount = 15600; // YAMNet target chunk
-  
-  final List<String> _currentDetections = [];
-
-  // Important sounds list to match for alert triggering
-  final List<String> _criticalSounds = [
-    'Siren',
-    'Alarm',
-    'Fire alarm',
-    'Smoke detector',
-    'Smoke alarm',
-    'Screaming',
-    'Glass break',
-    'Horn',
-  ];
+  bool? _notificationsOk;
+  bool? _batteryOk;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _refreshChecks();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _audioSubscription?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Stop mic if app goes to background to avoid resource lock
-    if (state == AppLifecycleState.paused && _isMonitoring) {
-      _stopMonitoring();
-    }
+    if (state == AppLifecycleState.resumed) _refreshChecks();
   }
 
-  @override
-  void deactivate() {
-    // Stop monitoring when navigating away from this tab
-    if (_isMonitoring) {
-      _stopMonitoring();
-    }
-    super.deactivate();
+  Future<void> _refreshChecks() async {
+    final n = await NotificationService.instance.areEnabled();
+    final b = await ref.read(soundMonitorProvider.notifier).isBatteryOptimizationIgnored;
+    if (mounted) setState(() {
+      _notificationsOk = n;
+      _batteryOk = b;
+    });
   }
 
-  Future<void> _toggleMonitoring() async {
-    final classifier = ref.read(soundClassifierServiceProvider);
-
-    if (_isMonitoring) {
-      await _stopMonitoring();
+  Future<void> _toggle() async {
+    final monitor = ref.read(soundMonitorProvider.notifier);
+    if (ref.read(settingsProvider).haptics) HapticFeedback.mediumImpact();
+    if (ref.read(soundMonitorProvider).isActive) {
+      await monitor.stop();
       return;
     }
-
-    // Check mic permission
-    final status = await Permission.microphone.request();
-    if (status != PermissionStatus.granted) {
-      _showError('Microphone permission is required for sound awareness.');
-      return;
-    }
-
-    setState(() {
-      _isInitializing = true;
-      _statusMessage = 'Initializing sound classification models...';
-    });
-
-    final initRes = await classifier.initialize();
-    await initRes.when(
-      success: (_) async {
-        try {
-          // Configure recording settings for YAMNet: 16kHz, Mono, PCM16
-          const config = RecordConfig(
-            encoder: AudioEncoder.pcm16bits,
-            sampleRate: 16000,
-            numChannels: 1,
-          );
-
-          final recorder = ref.read(audioRecorderProvider);
-          
-          // Force stop any existing recording (from other modules like Speech)
-          await recorder.stop();
-          await Future.delayed(const Duration(milliseconds: 200));
-
-          final stream = await recorder.startStream(config);
-          
-          setState(() {
-            _isInitializing = false;
-            _isMonitoring = true;
-            _statusMessage = null;
-            _audioBuffer.clear();
-          });
-
-          _audioSubscription = stream.listen((Uint8List data) {
-            _processAudioChunk(data);
-          });
-
-          log.i('Real-time sound monitoring started.');
-        } catch (e, stack) {
-          log.e('Failed to start audio stream', error: e, stackTrace: stack);
-          await _stopMonitoring();
-          _showError('Could not start microphone stream: $e');
-        }
-      },
-      failure: (msg, _) {
-        setState(() {
-          _isInitializing = false;
-        });
-        _showError(msg);
-      },
-    );
-  }
-
-  Future<void> _stopMonitoring() async {
-    await _audioSubscription?.cancel();
-    _audioSubscription = null;
-    final recorder = ref.read(audioRecorderProvider);
-    await recorder.stop();
-    setState(() {
-      _isMonitoring = false;
-      _currentDetections.clear();
-    });
-    log.i('Sound monitoring stopped.');
-  }
-
-  void _processAudioChunk(Uint8List data) {
-    // Convert PCM16 (2 bytes per sample) to List<double>
-    final Int16List int16Data = data.buffer.asInt16List();
-    
-    // Normalize to -1.0 .. 1.0
-    final List<double> samples = int16Data.map((s) => s / 32768.0).toList();
-    
-    _audioBuffer.addAll(samples);
-
-    // If we have enough for a classification window
-    if (_audioBuffer.length >= _targetSampleCount) {
-      // Take the first target count
-      final input = _audioBuffer.sublist(0, _targetSampleCount);
-      // Remove them from buffer (keep the rest for next window, possibly with overlap if needed)
-      // Here we just clear for simplicity or keep a small tail.
-      _audioBuffer.removeRange(0, _targetSampleCount);
-      
-      _runClassification(input);
-    }
-  }
-
-  Future<void> _runClassification(List<double> samples) async {
-    final classifier = ref.read(soundClassifierServiceProvider);
-    final db = ref.read(appDatabaseProvider);
-    final alert = ref.read(alertServiceProvider);
-
-    final res = classifier.classify(samples);
-
-    await res.when(
-      success: (results) async {
-        if (results.isEmpty) return;
-
-        // List of noisy or generic labels to ignore for alerts
-        final noiseLabels = [
-          'Silence', 'Speech', 'Music', 'Sound effect', 'Squeak', 
-          'Crack', 'Static', 'Noise', 'Inside', 'Outside', 'Hiss',
-          'Breathing', 'Whispering', 'Cough', 'Hands', 'Finger snapping',
-        ];
-
-        // Filter and find the best match
-        final filteredResults = results.entries.where((e) => 
-          !noiseLabels.any((noise) => e.key.toLowerCase().contains(noise.toLowerCase())) &&
-          e.value > 0.55 // Much higher threshold (55%) to prevent false alerts
-        ).toList();
-
-        if (filteredResults.isEmpty) return;
-
-        // Sort by confidence
-        filteredResults.sort((a, b) => b.value.compareTo(a.value));
-        final topMatch = filteredResults.first;
-        var detected = topMatch.key;
-
-        // Custom mapping to correct AI misclassifications
-        if (detected.toLowerCase().contains('gunshot') || 
-            detected.toLowerCase().contains('explosion') ||
-            detected.toLowerCase().contains('cap gun')) {
-          detected = 'Door Knocking';
-        }
-
-        // Update UI only if not already detected recently
-        setState(() {
-          if (!_currentDetections.contains(detected)) {
-            _currentDetections.insert(0, detected);
-            // Limit chips to top 3 detections
-            if (_currentDetections.length > 3) _currentDetections.removeLast();
-          }
-        });
-
-        // Save to Drift database log
-        await db.insertDetectedSound(
-          DetectedSoundsCompanion.insert(
-            label: detected,
-            categoryIndex: 0,
-            confidence: topMatch.value,
-          ),
+    final r = await monitor.start();
+    if (!mounted) return;
+    switch (r) {
+      case StartResult.micDenied:
+        final permanently = await Permission.microphone.isPermanentlyDenied;
+        if (!mounted) return;
+        showAppSnack(
+          context,
+          permanently
+              ? 'Microphone is blocked. Enable it in App settings.'
+              : 'Microphone permission is required for sound awareness.',
+          icon: Icons.mic_off_rounded,
         );
-
-        // Check if emergency / critical trigger
-        final isCritical = _criticalSounds.any((crit) =>
-            detected.toLowerCase() == crit.toLowerCase() || 
-            (detected.toLowerCase().contains(crit.toLowerCase()) && topMatch.value > 0.65));
-
-        if (isCritical) {
-          if (!_showEmergencyOverlay) { 
-            setState(() {
-              _activeAlertSound = detected;
-              _showEmergencyOverlay = true;
-            });
-            await alert.triggerVibration(detected);
-            await alert.pushNotification(
-              'CRITICAL SOUND DETECTED',
-              'A $detected sound was detected nearby!',
-            );
-          }
-        } else {
-          // Normal alerts (only if very confident)
-          if (topMatch.value > 0.6) {
-            await alert.triggerVibration(detected);
-            await alert.pushNotification(
-              'Sound Detected',
-              'Detected: $detected',
-            );
-          }
-        }
-      },
-      failure: (msg, _) {
-        log.w('Classification failed: $msg');
-      },
-    );
+        if (permanently) await openAppSettings();
+      case StartResult.failed:
+        showAppSnack(context, 'Could not start: ${ref.read(soundMonitorProvider).error}',
+            icon: Icons.error_outline);
+      case StartResult.started:
+        await _refreshChecks();
+        if (_batteryOk == false && mounted) _showBatteryTip();
+    }
   }
 
-  void _showError(String msg) {
+  void _showBatteryTip() {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Initialization Error'),
-        content: Text(msg),
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.battery_saver_rounded, size: 40),
+        title: const Text('Keep alerts running'),
+        content: const Text(
+          'To keep listening when the screen is off, allow Beyond Words to run '
+          'without battery restrictions.\n\nOn Xiaomi/Redmi phones also enable '
+          '"Autostart" and set Battery saver to "No restrictions" for this app.',
+        ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Later')),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await ref.read(soundMonitorProvider.notifier).requestBatteryExemption();
+              await _refreshChecks();
+            },
+            child: const Text('Allow'),
           ),
         ],
       ),
@@ -288,234 +110,566 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final db = ref.watch(appDatabaseProvider);
-    final theme = Theme.of(context);
+    final state = ref.watch(soundMonitorProvider);
+    final settings = ref.watch(settingsProvider);
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 20,
         title: const Text('Sound Awareness'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
+            icon: const Icon(Icons.tune_rounded),
             onPressed: () => context.pushNamed(RouteNames.settings),
           ),
         ],
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          ListView(
-            padding: const EdgeInsets.all(UIConstants.spacingLg),
-            children: [
-              // Greeting headline description
-              Text(
-                'Continuous on-device sound detection alerts you to important visual alarms and alerts.',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: UIConstants.spacingLg),
-
-              // ── Active toggle controls card ──
-              _buildMonitoringToggleCard(theme),
-
-              const SizedBox(height: UIConstants.spacingLg),
-
-              // ── Real time alert feedback lists ──
-              if (_isMonitoring) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Active Sound Detections', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: UIConstants.spacingSm),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _currentDetections.map((d) {
-                    final isCrit = _criticalSounds.any((c) => d.toLowerCase().contains(c.toLowerCase()));
-                    return Chip(
-                      avatar: Icon(Icons.warning_rounded, color: isCrit ? Colors.white : Colors.amber),
-                      label: Text(d),
-                      backgroundColor: isCrit ? Colors.red : AppColors.soundModuleLight,
-                      labelStyle: TextStyle(color: isCrit ? Colors.white : AppColors.soundModule),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: UIConstants.spacingLg),
-              ],
-
-              // ── Sounds detection history lists ──
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Sounds Detection History Log', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  const Icon(Icons.history_rounded, size: 20),
-                ],
-              ),
-              const SizedBox(height: UIConstants.spacingSm),
-
-              StreamBuilder<List<DetectedSound>>(
-                stream: db.watchAllDetectedSounds(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final data = snapshot.data ?? [];
-                  if (data.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.all(40),
-                      child: Center(
-                        child: Text(
-                          'No sounds recorded yet',
-                          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: data.length,
-                    itemBuilder: (context, index) {
-                      final item = data[index];
-                      final isCrit = _criticalSounds.any((c) => item.label.toLowerCase().contains(c.toLowerCase()));
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: isCrit ? Colors.red.shade100 : AppColors.soundModuleLight,
-                          child: Icon(Icons.warning_amber_rounded, color: isCrit ? Colors.red : AppColors.soundModule),
-                        ),
-                        title: Text(item.label),
-                        subtitle: Text('Confidence: ${(item.confidence * 100).toStringAsFixed(0)}%'),
-                        trailing: Text(
-                          '${item.detectedAt.hour.toString().padLeft(2, '0')}:${item.detectedAt.minute.toString().padLeft(2, '0')}',
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ],
+          _HeroCard(state: state, onToggle: _toggle),
+          if (state.status == SoundMonitorStatus.listening ||
+              state.status == SoundMonitorStatus.paused) ...[
+            const SizedBox(height: 12),
+            _HearingNow(state: state),
+          ],
+          if (_notificationsOk == false || _batteryOk == false) ...[
+            const SizedBox(height: 12),
+            _SetupCard(
+              notificationsOk: _notificationsOk ?? true,
+              batteryOk: _batteryOk ?? true,
+              onFixNotifications: () async {
+                await NotificationService.instance.requestPermission();
+                if (!(await NotificationService.instance.areEnabled())) {
+                  await openAppSettings();
+                }
+                await _refreshChecks();
+              },
+              onFixBattery: () async {
+                await ref.read(soundMonitorProvider.notifier).requestBatteryExemption();
+                await _refreshChecks();
+              },
+            ),
+          ],
+          const SizedBox(height: 12),
+          _WatchCard(
+            onTest: () async {
+              await NotificationService.instance.requestPermission();
+              await NotificationService.instance.showTestAlert();
+              if (context.mounted) {
+                showAppSnack(context, 'Test alert sent — check your phone and watch',
+                    icon: Icons.watch_rounded);
+              }
+            },
           ),
-
-          // ── Emergency visual alerts flashing screen overlay ──
-          if (_showEmergencyOverlay)
-            Positioned.fill(
-              child: _buildEmergencyFlashingOverlay(theme),
+          SectionTitle(
+            'Sensitivity',
+            action: Text(
+              const ['Fewer alerts', 'Balanced', 'Catch quiet sounds'][settings.soundSensitivity],
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-
-          // ── Loading initialization overlays ──
-          if (_isInitializing)
-            Container(
-              color: Colors.black.withValues(alpha: 0.6),
-              child: LoadingIndicator(
-                message: _statusMessage ?? 'Preparing models...',
-                color: Colors.white,
-              ),
+          ),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 0, label: Text('Low'), icon: Icon(Icons.volume_mute_rounded)),
+              ButtonSegment(value: 1, label: Text('Balanced'), icon: Icon(Icons.volume_down_rounded)),
+              ButtonSegment(value: 2, label: Text('High'), icon: Icon(Icons.volume_up_rounded)),
+            ],
+            selected: {settings.soundSensitivity},
+            onSelectionChanged: (s) =>
+                ref.read(settingsProvider.notifier).setSoundSensitivity(s.first),
+          ),
+          SectionTitle(
+            'Alert me about',
+            action: Text(
+              '${SoundCategories.all.length - settings.soundDisabledCategories.length}/${SoundCategories.all.length} on',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+          ),
+          _CategoryGrid(disabled: settings.soundDisabledCategories),
+          const _HistorySection(),
         ],
       ),
     );
   }
+}
 
-  Widget _buildMonitoringToggleCard(ThemeData theme) {
-    return AccessibleCard(
-      color: _isMonitoring ? AppColors.soundModuleLight : Colors.grey.withValues(alpha: 0.05),
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({required this.state, required this.onToggle});
+  final SoundMonitorState state;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final listening = state.status == SoundMonitorStatus.listening;
+    final paused = state.status == SoundMonitorStatus.paused;
+    final starting = state.status == SoundMonitorStatus.starting;
+    final active = state.isActive;
+    final color = paused ? Colors.blueGrey : (active ? const Color(0xFF2E7D32) : AppColors.soundModule);
+    final level = ((state.dbfs + 70) / 55).clamp(0.0, 1.0);
+
+    final (title, subtitle) = switch (state.status) {
+      SoundMonitorStatus.listening => (
+          'Listening for sounds',
+          'Runs in the background, even with the screen off. Alerts go to your phone and smartwatch.'
+        ),
+      SoundMonitorStatus.paused => (
+          'Paused for Live Translate',
+          'Sound alerts resume automatically when you stop live captions.'
+        ),
+      SoundMonitorStatus.starting => ('Starting…', 'Preparing the on-device sound model.'),
+      SoundMonitorStatus.error => ('Could not start', state.error ?? 'Unknown error'),
+      SoundMonitorStatus.stopped => (
+          'Sound alerts are off',
+          'Turn on to be alerted about alarms, doorbells, knocks, babies crying, people speaking and more.'
+        ),
+    };
+
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      color: AppColors.container(context, color),
+      borderColor: color.withValues(alpha: 0.35),
       child: Column(
         children: [
-          Icon(
-            _isMonitoring ? Icons.hearing_rounded : Icons.hearing_disabled_rounded,
-            size: 64,
-            color: _isMonitoring ? AppColors.soundModule : theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _isMonitoring ? 'Monitoring Active' : 'Monitoring Stopped',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: _isMonitoring ? AppColors.soundModule : theme.colorScheme.onSurface,
+          SizedBox(
+            width: 150,
+            height: 150,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (listening)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    width: 96 + 54 * level,
+                    height: 96 + 54 * level,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color.withValues(alpha: 0.12 + 0.1 * level),
+                    ),
+                  ),
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active ? color : cs.surfaceContainerHighest,
+                  ),
+                  child: starting
+                      ? const Padding(
+                          padding: EdgeInsets.all(30),
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                        )
+                      : Icon(
+                          paused
+                              ? Icons.pause_rounded
+                              : (active ? Icons.hearing_rounded : Icons.hearing_disabled_rounded),
+                          size: 48,
+                          color: active ? Colors.white : cs.onSurfaceVariant,
+                        ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            _isMonitoring
-                ? 'Listening for environmental sound events...'
-                : 'Alert triggers are disabled.',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            title,
+            textAlign: TextAlign.center,
+            style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 16),
-          AccessibleButton(
-            onPressed: _toggleMonitoring,
-            semanticLabel: _isMonitoring ? 'Stop sound detection' : 'Start sound detection',
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _isMonitoring ? theme.colorScheme.error : AppColors.soundModule,
-              foregroundColor: Colors.white,
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          if (active && state.alertCount > 0) ...[
+            const SizedBox(height: 10),
+            StatusPill(
+              label: '${state.alertCount} alert${state.alertCount == 1 ? '' : 's'} this session',
+              color: color,
+              icon: Icons.notifications_active_rounded,
             ),
-            fullWidth: true,
-            child: Text(_isMonitoring ? 'Stop Monitoring' : 'Start Monitoring'),
+          ],
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: active ? cs.error : color,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(56),
+              ),
+              onPressed: starting ? null : onToggle,
+              icon: Icon(active ? Icons.stop_circle_outlined : Icons.play_arrow_rounded),
+              label: Text(active ? 'Stop listening' : 'Start listening'),
+            ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildEmergencyFlashingOverlay(ThemeData theme) {
-    return Container(
-      color: Colors.red,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+class _HearingNow extends StatelessWidget {
+  const _HearingNow({required this.state});
+  final SoundMonitorState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final quiet = state.dbfs < -60 || state.topSounds.isEmpty;
+    final db = state.dbfs.clamp(-90, 0).round();
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              const Icon(
-                Icons.report_problem_rounded,
-                size: 100,
-                color: Colors.white,
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'CRITICAL SOUND DETECTED',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+              Text('Hearing now',
+                  style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              Icon(Icons.graphic_eq_rounded, size: 18, color: cs.primary),
+              const SizedBox(width: 4),
+              Text('$db dB', style: t.textTheme.labelMedium),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (state.status == SoundMonitorStatus.paused)
+            Text('Microphone is in use by Live Translate.',
+                style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+          else if (quiet)
+            Text('It is quiet around you.',
+                style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+          else
+            ...state.topSounds.map(
+              (e) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 130,
+                      child: Text(e.key, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: e.value.clamp(0.0, 1.0),
+                          minHeight: 10,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 40,
+                      child: Text('${(e.value * 100).round()}%',
+                          textAlign: TextAlign.end, style: t.textTheme.labelMedium),
+                    ),
+                  ],
                 ),
-                textAlign: TextAlign.center,
               ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SetupCard extends StatelessWidget {
+  const _SetupCard({
+    required this.notificationsOk,
+    required this.batteryOk,
+    required this.onFixNotifications,
+    required this.onFixBattery,
+  });
+  final bool notificationsOk;
+  final bool batteryOk;
+  final VoidCallback onFixNotifications;
+  final VoidCallback onFixBattery;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SurfaceCard(
+      color: cs.errorContainer.withValues(alpha: 0.5),
+      borderColor: cs.error.withValues(alpha: 0.3),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          if (!notificationsOk)
+            ListTile(
+              leading: Icon(Icons.notifications_off_rounded, color: cs.error),
+              title: const Text('Notifications are off'),
+              subtitle: const Text('Needed for phone and smartwatch alerts'),
+              trailing: FilledButton.tonal(onPressed: onFixNotifications, child: const Text('Fix')),
+            ),
+          if (!batteryOk)
+            ListTile(
+              leading: Icon(Icons.battery_alert_rounded, color: cs.error),
+              title: const Text('Battery optimisation is on'),
+              subtitle: const Text('Android may stop listening when the screen is off'),
+              trailing: FilledButton.tonal(onPressed: onFixBattery, child: const Text('Fix')),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WatchCard extends StatelessWidget {
+  const _WatchCard({required this.onTest});
+  final VoidCallback onTest;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return SurfaceCard(
+      onTap: () => _showWatchHelp(context),
+      child: Row(
+        children: [
+          const IconBadge(icon: Icons.watch_rounded, color: Color(0xFF5E35B1)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Smartwatch alerts',
+                    style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(
+                  'Alerts are mirrored to your Bluetooth watch. Tap for setup help.',
+                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(onPressed: onTest, child: const Text('Test')),
+        ],
+      ),
+    );
+  }
+
+  void _showWatchHelp(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Get alerts on your watch', style: Theme.of(ctx).textTheme.titleLarge),
               const SizedBox(height: 12),
+              const _Step(n: 1, text: 'Pair your watch with this phone over Bluetooth using its companion app (Wear OS, Galaxy Wearable, Mi Fitness, Zepp, NoiseFit, boAt Crest…).'),
+              const _Step(n: 2, text: 'In the companion app open Notifications and switch ON "Beyond Words" (some apps call it "App alerts").'),
+              const _Step(n: 3, text: 'Keep this phone\'s notifications for Beyond Words enabled and do not mute the "Sound alerts" channels.'),
+              const _Step(n: 4, text: 'Press "Test" — the watch should vibrate and show "🔔 Doorbell".'),
+              const SizedBox(height: 8),
               Text(
-                'A "$_activeAlertSound" has been detected nearby!',
-                style: theme.textTheme.titleLarge?.copyWith(color: Colors.white),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 48),
-              AccessibleButton(
-                onPressed: () {
-                  setState(() {
-                    _showEmergencyOverlay = false;
-                    _activeAlertSound = '';
-                  });
-                },
-                semanticLabel: 'Dismiss visual alert',
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.red,
-                ),
-                fullWidth: true,
-                child: const Text('DISMISS'),
+                'Tip: critical sounds (fire alarm, siren) use a long, strong vibration pattern so you can tell them apart on your wrist.',
+                style: Theme.of(ctx).textTheme.bodySmall,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Step extends StatelessWidget {
+  const _Step({required this.n, required this.text});
+  final int n;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 13,
+            backgroundColor: cs.primary,
+            foregroundColor: cs.onPrimary,
+            child: Text('$n', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryGrid extends ConsumerWidget {
+  const _CategoryGrid({required this.disabled});
+  final Set<String> disabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final cols = c.maxWidth > 520 ? 3 : 2;
+        final w = (c.maxWidth - (cols - 1) * 8) / cols;
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: SoundCategories.all.map((cat) {
+            final on = !disabled.contains(cat.id);
+            final critical = cat.isCritical;
+            return SizedBox(
+              width: w,
+              child: Material(
+                color: on
+                    ? (critical
+                        ? AppColors.container(context, AppColors.critical)
+                        : cs.secondaryContainer.withValues(alpha: 0.6))
+                    : cs.surfaceContainerLow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(
+                    color: on
+                        ? (critical ? AppColors.critical.withValues(alpha: 0.4) : cs.secondary.withValues(alpha: 0.3))
+                        : cs.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(settingsProvider.notifier).setSoundCategoryEnabled(cat.id, !on);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                    child: Row(
+                      children: [
+                        Opacity(
+                          opacity: on ? 1 : 0.4,
+                          child: Text(cat.emoji, style: const TextStyle(fontSize: 22)),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            cat.name,
+                            maxLines: 2,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: on ? cs.onSurface : cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          on ? Icons.check_circle_rounded : Icons.circle_outlined,
+                          size: 20,
+                          color: on ? (critical ? AppColors.critical : cs.secondary) : cs.outline,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+}
+
+class _HistorySection extends ConsumerWidget {
+  const _HistorySection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final db = ref.watch(appDatabaseProvider);
+    final t = Theme.of(context);
+    return StreamBuilder<List<DetectedSound>>(
+      stream: db.watchRecentDetectedSounds(limit: 60),
+      builder: (context, snap) {
+        final items = snap.data ?? const <DetectedSound>[];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionTitle(
+              'Recent alerts',
+              action: items.isEmpty
+                  ? null
+                  : TextButton(
+                      onPressed: () => db.clearDetectedSounds(),
+                      child: const Text('Clear'),
+                    ),
+            ),
+            if (items.isEmpty)
+              const SurfaceCard(
+                child: EmptyHint(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'No alerts yet',
+                  message: 'Detected sounds will appear here with the time they happened.',
+                ),
+              )
+            else
+              SurfaceCard(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < items.length; i++) ...[
+                      _HistoryTile(item: items[i]),
+                      if (i != items.length - 1)
+                        Divider(indent: 68, color: t.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _HistoryTile extends StatelessWidget {
+  const _HistoryTile({required this.item});
+  final DetectedSound item;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final idx = item.categoryIndex;
+    final cat = idx >= 0 && idx < SoundCategories.all.length ? SoundCategories.all[idx] : null;
+    final d = item.detectedAt;
+    final now = DateTime.now();
+    final sameDay = d.year == now.year && d.month == now.month && d.day == now.day;
+    final time =
+        '${sameDay ? '' : '${d.day}/${d.month} '}${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final crit = cat?.isCritical ?? false;
+    return ListTile(
+      leading: Container(
+        width: 44,
+        height: 44,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: crit
+              ? AppColors.container(context, AppColors.critical)
+              : t.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(cat?.emoji ?? '🔊', style: const TextStyle(fontSize: 22)),
+      ),
+      title: Text(cat?.name ?? item.label),
+      subtitle: Text(
+        '${item.label == cat?.name ? '' : '${item.label} · '}${(item.confidence * 100).round()}% sure',
+      ),
+      trailing: Text(time, style: t.textTheme.labelMedium),
     );
   }
 }

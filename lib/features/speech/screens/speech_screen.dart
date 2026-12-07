@@ -1,22 +1,17 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
 
-import '../services/translation_service.dart';
-import '../services/speech_to_text_service.dart';
-import '../../../core/services/audio_recorder_provider.dart';
-
-import 'package:drift/drift.dart' show Value;
-import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/languages.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/database/database_provider.dart';
 import '../../../core/router/route_names.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/logger.dart';
-import '../../reading/providers/reading_providers.dart';
-import '../../../shared/widgets/loading_indicator.dart';
+import '../../../shared/widgets/ui_kit.dart';
+import '../../settings/providers/settings_providers.dart';
+import '../services/live_caption_controller.dart';
 
 class SpeechScreen extends ConsumerStatefulWidget {
   const SpeechScreen({super.key});
@@ -25,920 +20,969 @@ class SpeechScreen extends ConsumerStatefulWidget {
   ConsumerState<SpeechScreen> createState() => _SpeechScreenState();
 }
 
-class _SpeechScreenState extends ConsumerState<SpeechScreen> with WidgetsBindingObserver {
-  bool _isListening = false;
-  bool _isRestarting = false;
-  bool _isProcessing = false;
-
-  /// Accumulated text from past completed sentences.
-  String _accumulatedText = '';
-
-  /// Live words currently being spoken in the active utterance.
-  String _currentUtteranceText = '';
-
-  /// Full combined text displayed on the screen.
-  String _captionText = '';
-
-  String _translatedText = '';
-  String _selectedSourceLanguage = 'ml';
-  String _selectedTargetLanguage = 'en';
-  String? _statusMessage;
-  double _currentDbLevel = -160.0;
-
-  DateTime _lastActivityTime = DateTime.now();
-  Timer? _watchdogTimer;
-  final ScrollController _speechScrollController = ScrollController();
-  final ScrollController _translationScrollController = ScrollController();
+class _SpeechScreenState extends ConsumerState<SpeechScreen> {
+  bool _flipTranslation = false;
+  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    // Refresh the elapsed-time label once a second while live.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && ref.read(liveCaptionProvider).isActive) setState(() {});
+    });
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _watchdogTimer?.cancel();
-    _speechScrollController.dispose();
-    _translationScrollController.dispose();
-    try {
-      ref.read(speechToTextServiceProvider).cancelListening();
-    } catch (_) {}
+    _ticker?.cancel();
     super.dispose();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _isListening) {
-      _stopListeningInternal();
-    }
-  }
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final settings = ref.watch(settingsProvider);
+    final live = ref.watch(liveCaptionProvider);
+    final ctrl = ref.read(liveCaptionProvider.notifier);
+    final source = AppLanguages.byCode(settings.speechSource);
+    final target = AppLanguages.byCode(settings.speechTarget);
 
-  @override
-  void deactivate() {
-    if (_isListening) {
-      _stopListeningInternal();
-    }
-    super.deactivate();
-  }
-
-  void _scrollToBottom(ScrollController controller) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (controller.hasClients) {
-        controller.animateTo(
-          controller.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
+    ref.listen<LiveCaptionState>(liveCaptionProvider, (prev, next) {
+      if (next.status == LiveStatus.error &&
+          prev?.status != LiveStatus.error &&
+          next.error != null) {
+        showAppSnack(context, next.error!, icon: Icons.error_outline_rounded);
       }
     });
-  }
-
-  /// Commits the active utterance to the permanent accumulator.
-  void _commitCurrentUtterance([String? finalWords]) {
-    final toCommit = (finalWords ?? _currentUtteranceText).trim();
-    if (toCommit.isNotEmpty) {
-      setState(() {
-        if (_accumulatedText.isEmpty) {
-          _accumulatedText = toCommit;
-        } else if (!_accumulatedText.endsWith(toCommit)) {
-          _accumulatedText = '$_accumulatedText $toCommit';
-        }
-        _currentUtteranceText = '';
-        _captionText = _accumulatedText;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Live Speech & Translation'),
+        titleSpacing: 20,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Live Translate'),
+            Text(
+              _statusText(live),
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.history_rounded),
-            tooltip: 'Caption History',
-            onPressed: () => _showHistorySheet(context),
+            tooltip: 'Caption size',
+            icon: const Icon(Icons.format_size_rounded),
+            onPressed: () => _showSizeSheet(context),
           ),
           IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => context.pushNamed(RouteNames.settings),
+            tooltip: 'History',
+            icon: const Icon(Icons.history_rounded),
+            onPressed: () => _showHistory(context),
           ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          SafeArea(
-            child: Column(
-              children: [
-                // ── Top Half: Live Speech Captions (Scrollable, No limit) ──
-                Expanded(
-                  child: _buildTopSpeechPanel(theme),
-                ),
-
-                // ── Middle Dock: Language Controls & Mic Button ──
-                _buildMiddleControlDock(theme),
-
-                // ── Bottom Half: Live Translation (Scrollable, No limit) ──
-                Expanded(
-                  child: _buildBottomTranslationPanel(theme),
-                ),
-              ],
-            ),
-          ),
-
-          // ── Processing overlay ──
-          if (_isProcessing)
-            Container(
-              color: Colors.black.withValues(alpha: 0.5),
-              child: LoadingIndicator(
-                message: _statusMessage ?? 'Processing...',
-                color: Colors.white,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Top Screen Panel: Displays spoken text with unlimited scrollable space.
-  Widget _buildTopSpeechPanel(ThemeData theme) {
-    final sourceName = AppConstants.supportedLanguages[_selectedSourceLanguage] ?? 'Speech';
-    final hasText = _captionText.trim().isNotEmpty && _captionText != 'Listening... Speak now.';
-
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: _isListening
-              ? AppColors.speechModule.withValues(alpha: 0.6)
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          width: _isListening ? 1.5 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.speechModule.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _isListening ? Icons.mic_rounded : Icons.record_voice_over_rounded,
-                        size: 14,
-                        color: AppColors.speechModule,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'SPEECH: ${sourceName.toUpperCase()}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.8,
-                          color: AppColors.speechModule,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                if (hasText) ...[
-                  IconButton(
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    tooltip: 'Copy speech text',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: _captionText));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Speech copied to clipboard')),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.bookmark_outline_rounded, size: 18),
-                    tooltip: 'Save to history',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _saveCaptionToDb,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.clear_rounded, size: 18),
-                    tooltip: 'Clear speech',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      setState(() {
-                        _captionText = '';
-                        _accumulatedText = '';
-                        _currentUtteranceText = '';
-                        _translatedText = '';
-                      });
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const Divider(height: 1, thickness: 0.5),
-
-          // Scrollable Content
-          Expanded(
-            child: Scrollbar(
-              controller: _speechScrollController,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                controller: _speechScrollController,
-                padding: const EdgeInsets.all(14),
-                physics: const BouncingScrollPhysics(),
-                child: Text(
-                  _captionText.isEmpty
-                      ? (_isListening ? 'Listening... Speak now.' : 'Tap "Start Captioning" and start speaking in $sourceName.')
-                      : _captionText,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontSize: 20,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
-                    color: _captionText.isEmpty
-                        ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)
-                        : theme.colorScheme.onSurface,
-                  ),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => _onMenu(v, live),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'flip',
+                child: ListTile(
+                  leading: const Icon(Icons.screen_rotation_alt_rounded),
+                  title: Text(_flipTranslation ? 'Unflip translation' : 'Face-to-face mode'),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Middle Control Dock: Contains language dropdowns, swap button, audio meter, and primary action button.
-  Widget _buildMiddleControlDock(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Language Configuration Row
-          Row(
-            children: [
-              // Source Language Dropdown
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Speech Language',
-                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-                    ),
-                    DropdownButton<String>(
-                      value: _selectedSourceLanguage,
-                      isExpanded: true,
-                      isDense: true,
-                      underline: const SizedBox(),
-                      icon: const Icon(Icons.arrow_drop_down_rounded),
-                      items: AppConstants.supportedLanguages.entries.map((entry) {
-                        return DropdownMenuItem<String>(
-                          value: entry.key,
-                          child: Text(
-                            entry.value,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: _isListening
-                          ? null
-                          : (val) {
-                              if (val != null && val != _selectedSourceLanguage) {
-                                setState(() {
-                                  _selectedSourceLanguage = val;
-                                  _selectedTargetLanguage = val == 'en' ? 'ml' : 'en';
-                                });
-                              }
-                            },
-                    ),
-                  ],
+              const PopupMenuItem(
+                value: 'copy',
+                child: ListTile(
+                  leading: Icon(Icons.copy_all_rounded),
+                  title: Text('Copy conversation'),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
-
-              // Swap Button
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: IconButton.filledTonal(
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-                  tooltip: 'Swap Languages',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _isListening
-                      ? null
-                      : () {
-                          setState(() {
-                            final temp = _selectedSourceLanguage;
-                            _selectedSourceLanguage = _selectedTargetLanguage;
-                            _selectedTargetLanguage = temp;
-                          });
-                        },
+              const PopupMenuItem(
+                value: 'save',
+                child: ListTile(
+                  leading: Icon(Icons.bookmark_add_outlined),
+                  title: Text('Save to history'),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
-
-              // Target Language Dropdown
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Translate To',
-                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-                    ),
-                    DropdownButton<String>(
-                      value: _selectedTargetLanguage,
-                      isExpanded: true,
-                      isDense: true,
-                      underline: const SizedBox(),
-                      icon: const Icon(Icons.arrow_drop_down_rounded),
-                      items: AppConstants.supportedLanguages.entries.map((entry) {
-                        return DropdownMenuItem<String>(
-                          value: entry.key,
-                          child: Text(
-                            entry.value,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: _isListening
-                          ? null
-                          : (val) {
-                              if (val != null && val != _selectedTargetLanguage) {
-                                setState(() {
-                                  _selectedTargetLanguage = val;
-                                });
-                                if (_captionText.trim().isNotEmpty &&
-                                    _captionText != 'Listening... Speak now.' &&
-                                    _captionText != 'No speech detected.') {
-                                  _translateCaption(_captionText);
-                                }
-                              }
-                            },
-                    ),
-                  ],
+              const PopupMenuItem(
+                value: 'clear',
+                child: ListTile(
+                  leading: Icon(Icons.delete_sweep_outlined),
+                  title: Text('Clear screen'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'settings',
+                child: ListTile(
+                  leading: Icon(Icons.settings_outlined),
+                  title: Text('Settings'),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
             ],
           ),
-
-          const SizedBox(height: 6),
-
-          // Sound level wave visualizer
-          if (_isListening)
-            Container(
-              height: 20,
-              margin: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(19, (index) {
-                  double norm = 0.0;
-                  if (_currentDbLevel > 0) {
-                    norm = (_currentDbLevel / 10.0).clamp(0.0, 1.0);
-                  } else {
-                    norm = ((_currentDbLevel + 40.0) / 40.0).clamp(0.0, 1.0);
-                  }
-                  final height = (norm * 16.0 + 3.0) * (index % 2 == 0 ? 0.7 : 1.3);
-                  return Container(
-                    width: 3,
-                    height: height.clamp(3.0, 18.0),
-                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                    decoration: BoxDecoration(
-                      color: AppColors.speechModule,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  );
-                }),
-              ),
-            ),
-
-          // Start / Stop Captioning Button
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: ElevatedButton.icon(
-              onPressed: _toggleListening,
-              icon: Icon(
-                _isListening ? Icons.stop_rounded : Icons.mic_rounded,
-                size: 22,
-              ),
-              label: Text(
-                _isListening ? 'Stop Captioning' : 'Start Captioning',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _isListening ? theme.colorScheme.error : AppColors.speechModule,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: _isListening ? 2 : 1,
-              ),
-            ),
-          ),
         ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            _LanguageBar(
+              source: source,
+              target: target,
+              onSource: () async {
+                final code = await showLanguagePicker(context,
+                    selected: source.code, title: 'Speaker\'s language');
+                if (code == null) return;
+                final n = ref.read(settingsProvider.notifier);
+                await n.setSpeechLanguages(
+                  source: code,
+                  target: code == target.code ? source.code : null,
+                );
+              },
+              onTarget: () async {
+                final code = await showLanguagePicker(context,
+                    selected: target.code, title: 'Translate into');
+                if (code == null) return;
+                final n = ref.read(settingsProvider.notifier);
+                await n.setSpeechLanguages(
+                  target: code,
+                  source: code == source.code ? target.code : null,
+                );
+              },
+              onSwap: () => ref
+                  .read(settingsProvider.notifier)
+                  .setSpeechLanguages(source: target.code, target: source.code),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                child: Column(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: _CaptionPane(
+                        title: source.name,
+                        subtitle: 'Heard',
+                        icon: Icons.record_voice_over_rounded,
+                        segments: live.segments,
+                        showTranslation: false,
+                        fontSize: settings.captionFontSize * 0.82,
+                        live: live.isActive,
+                        emptyText: live.isActive
+                            ? 'Listening… speak in ${source.name}'
+                            : 'Tap the microphone and let the other person speak in ${source.name}.',
+                        onLineAction: (seg) => _lineActions(seg, isTranslationPane: false),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      flex: 5,
+                      child: RotatedBox(
+                        quarterTurns: _flipTranslation ? 2 : 0,
+                        child: _CaptionPane(
+                          title: target.name,
+                          subtitle: 'Translation',
+                          icon: Icons.translate_rounded,
+                          segments: live.segments,
+                          showTranslation: true,
+                          emphasized: true,
+                          fontSize: settings.captionFontSize,
+                          live: live.isActive,
+                          emptyText: 'Translation in ${target.name} appears here instantly, line by line.',
+                          onLineAction: (seg) => _lineActions(seg, isTranslationPane: true),
+                          onRetry: ctrl.retry,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            _ControlBar(
+              live: live,
+              elapsed: live.startedAt == null || !live.isActive
+                  ? null
+                  : DateTime.now().difference(live.startedAt!),
+              onMic: () {
+                if (settings.haptics) HapticFeedback.mediumImpact();
+                ctrl.toggle();
+              },
+              onReply: () => _showReplySheet(context, target, source),
+              onSave: () async {
+                final ok = await ctrl.saveTranscript();
+                if (context.mounted) {
+                  showAppSnack(context, ok ? 'Saved to history' : 'Nothing to save yet',
+                      icon: ok ? Icons.check_circle_rounded : Icons.info_outline);
+                }
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// Bottom Screen Panel: Displays translated text with unlimited scrollable space.
-  Widget _buildBottomTranslationPanel(ThemeData theme) {
-    final targetName = AppConstants.supportedLanguages[_selectedTargetLanguage] ?? 'Translation';
-    final hasTranslation = _translatedText.trim().isNotEmpty && !_translatedText.startsWith('[Translation failed:');
+  String _statusText(LiveCaptionState s) => switch (s.status) {
+        LiveStatus.idle => s.hasContent ? 'Stopped' : 'Ready',
+        LiveStatus.starting => 'Starting microphone…',
+        LiveStatus.listening => 'Listening live',
+        LiveStatus.reconnecting => s.error ?? 'Reconnecting…',
+        LiveStatus.speaking => 'Speaking your reply…',
+        LiveStatus.error => 'Needs attention',
+      };
+
+  void _onMenu(String v, LiveCaptionState live) {
+    final ctrl = ref.read(liveCaptionProvider.notifier);
+    switch (v) {
+      case 'flip':
+        setState(() => _flipTranslation = !_flipTranslation);
+      case 'copy':
+        final text = live.segments
+            .map((s) => '${s.source}\n→ ${s.translation}')
+            .join('\n\n');
+        if (text.trim().isEmpty) {
+          showAppSnack(context, 'Nothing to copy yet');
+          return;
+        }
+        Clipboard.setData(ClipboardData(text: text));
+        showAppSnack(context, 'Conversation copied', icon: Icons.copy_rounded);
+      case 'save':
+        ctrl.saveTranscript().then((ok) {
+          if (mounted) showAppSnack(context, ok ? 'Saved to history' : 'Nothing to save yet');
+        });
+      case 'clear':
+        ctrl.clear();
+      case 'settings':
+        context.pushNamed(RouteNames.settings);
+    }
+  }
+
+  void _lineActions(CaptionSegment seg, {required bool isTranslationPane}) {
+    final settings = ref.read(settingsProvider);
+    final ctrl = ref.read(liveCaptionProvider.notifier);
+    final text = isTranslationPane
+        ? (seg.isReply ? seg.source : seg.translation)
+        : (seg.isReply ? seg.translation : seg.source);
+    final lang = isTranslationPane ? settings.speechTarget : settings.speechSource;
+    if (text.trim().isEmpty) return;
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+              child: Text(text, style: Theme.of(ctx).textTheme.titleMedium),
+            ),
+            ListTile(
+              leading: const Icon(Icons.volume_up_rounded),
+              title: const Text('Read aloud'),
+              onTap: () {
+                Navigator.pop(ctx);
+                ctrl.speak(text, lang);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Copy'),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: text));
+                Navigator.pop(ctx);
+                showAppSnack(context, 'Copied');
+              },
+            ),
+            if (!seg.isReply)
+              ListTile(
+                leading: const Icon(Icons.refresh_rounded),
+                title: const Text('Translate again'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  ctrl.retry(seg.id);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSizeSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final s = ref.watch(settingsProvider);
+          final n = ref.read(settingsProvider.notifier);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Caption size', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text('Aa  ${s.captionFontSize.round()}',
+                      style: TextStyle(fontSize: s.captionFontSize, fontWeight: FontWeight.w600)),
+                  Slider(
+                    value: s.captionFontSize,
+                    min: 16,
+                    max: 44,
+                    divisions: 14,
+                    label: s.captionFontSize.round().toString(),
+                    onChanged: n.setCaptionFontSize,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Translate while speaking'),
+                    subtitle: const Text('Show the translation before the sentence ends'),
+                    value: s.liveTranslation,
+                    onChanged: n.setLiveTranslation,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep screen on'),
+                    value: s.keepScreenOn,
+                    onChanged: n.setKeepScreenOn,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showReplySheet(BuildContext context, AppLanguage mine, AppLanguage theirs) {
+    final controller = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Type your reply', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'Write in ${mine.name}. It will be translated to ${theirs.name}'
+              '${ref.read(settingsProvider).speakTranslations ? ' and spoken aloud' : ''}.',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              decoration: InputDecoration(hintText: 'Your message in ${mine.name}…'),
+              onSubmitted: (v) {
+                Navigator.pop(ctx);
+                ref.read(liveCaptionProvider.notifier).sendReply(v);
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Consumer(
+                    builder: (ctx, ref, _) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Speak aloud'),
+                      value: ref.watch(settingsProvider).speakTranslations,
+                      onChanged: ref.read(settingsProvider.notifier).setSpeakTranslations,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('Send'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    ref.read(liveCaptionProvider.notifier).sendReply(controller.text);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showHistory(BuildContext context) {
+    final db = ref.read(appDatabaseProvider);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (ctx, scroll) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Conversation history',
+                        style: Theme.of(ctx).textTheme.titleLarge),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await _confirm(ctx, 'Delete all saved conversations?');
+                      if (ok) await db.clearCaptions();
+                    },
+                    child: const Text('Clear all'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: StreamBuilder<List<CaptionEntry>>(
+                stream: db.watchAllCaptions(),
+                builder: (ctx, snap) {
+                  final items = snap.data ?? const <CaptionEntry>[];
+                  if (snap.connectionState == ConnectionState.waiting && items.isEmpty) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (items.isEmpty) {
+                    return const EmptyHint(
+                      icon: Icons.forum_outlined,
+                      title: 'No saved conversations',
+                      message: 'Conversations are saved automatically when you stop listening.',
+                    );
+                  }
+                  return ListView.separated(
+                    controller: scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, i) {
+                      final e = items[i];
+                      final from = AppLanguages.nameOf(e.sourceLanguage);
+                      final to = AppLanguages.nameOf(e.targetLanguage ?? 'en');
+                      return SurfaceCard(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+                        onTap: () {
+                          ref.read(liveCaptionProvider.notifier).loadFromHistory(e);
+                          Navigator.pop(ctx);
+                        },
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$from → $to · ${_fmtDate(e.createdAt)}',
+                                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                          color: Theme.of(ctx).colorScheme.primary,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(e.originalText,
+                                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                                  if (e.translatedText != null)
+                                    Text(
+                                      e.translatedText!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              onPressed: () => db.deleteCaption(e.id),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _fmtDate(DateTime d) {
+  final now = DateTime.now();
+  final hh = d.hour.toString().padLeft(2, '0');
+  final mm = d.minute.toString().padLeft(2, '0');
+  if (d.year == now.year && d.month == now.month && d.day == now.day) return 'Today $hh:$mm';
+  return '${d.day}/${d.month} $hh:$mm';
+}
+
+Future<bool> _confirm(BuildContext context, String message) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      content: Text(message),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+      ],
+    ),
+  );
+  return r ?? false;
+}
+
+class _LanguageBar extends StatelessWidget {
+  const _LanguageBar({
+    required this.source,
+    required this.target,
+    required this.onSource,
+    required this.onTarget,
+    required this.onSwap,
+  });
+
+  final AppLanguage source;
+  final AppLanguage target;
+  final VoidCallback onSource;
+  final VoidCallback onTarget;
+  final VoidCallback onSwap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget chip(AppLanguage l, String hint, VoidCallback onTap) => Expanded(
+          child: Material(
+            color: cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(hint,
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            l.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Icon(Icons.expand_more_rounded, size: 20),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Row(
+        children: [
+          chip(source, 'They speak', onSource),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: IconButton.filledTonal(
+              tooltip: 'Swap languages',
+              onPressed: onSwap,
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
+          ),
+          chip(target, 'I read', onTarget),
+        ],
+      ),
+    );
+  }
+}
+
+class _CaptionPane extends StatelessWidget {
+  const _CaptionPane({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.segments,
+    required this.showTranslation,
+    required this.fontSize,
+    required this.live,
+    required this.emptyText,
+    required this.onLineAction,
+    this.emphasized = false,
+    this.onRetry,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<CaptionSegment> segments;
+  final bool showTranslation;
+  final double fontSize;
+  final bool live;
+  final String emptyText;
+  final bool emphasized;
+  final void Function(CaptionSegment) onLineAction;
+  final void Function(int id)? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
+    final bg = emphasized ? cs.primaryContainer.withValues(alpha: 0.35) : cs.surfaceContainerLow;
+    final accent = emphasized ? cs.primary : cs.onSurfaceVariant;
 
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(16),
+        color: bg,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: theme.colorScheme.secondary.withValues(alpha: 0.35),
-          width: 1,
+          color: emphasized
+              ? cs.primary.withValues(alpha: 0.35)
+              : cs.outlineVariant.withValues(alpha: 0.5),
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 8, 4),
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.secondary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.translate_rounded,
-                        size: 14,
-                        color: theme.colorScheme.secondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'TRANSLATION: ${targetName.toUpperCase()}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.8,
-                          color: theme.colorScheme.secondary,
-                        ),
-                      ),
-                    ],
+                Icon(icon, size: 16, color: accent),
+                const SizedBox(width: 6),
+                Text(
+                  '${subtitle.toUpperCase()} · ${title.toUpperCase()}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: accent,
                   ),
                 ),
                 const Spacer(),
-                if (hasTranslation) ...[
-                  IconButton(
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    tooltip: 'Copy translation',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: _translatedText));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Translation copied to clipboard')),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.clear_rounded, size: 18),
-                    tooltip: 'Clear translation',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      setState(() {
-                        _translatedText = '';
-                      });
-                    },
-                  ),
-                ],
+                if (live) const StatusPill(label: 'LIVE', color: Colors.red, pulsing: true),
               ],
             ),
           ),
-          const Divider(height: 1, thickness: 0.5),
-
-          // Scrollable Translation Content
           Expanded(
-            child: Scrollbar(
-              controller: _translationScrollController,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                controller: _translationScrollController,
-                padding: const EdgeInsets.all(14),
-                physics: const BouncingScrollPhysics(),
-                child: Text(
-                  _translatedText.isEmpty
-                      ? 'Translation in $targetName will appear here after speech is captured.'
-                      : _translatedText,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontSize: 20,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
-                    color: _translatedText.isEmpty
-                        ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)
-                        : _translatedText.startsWith('[Translation failed:')
-                            ? theme.colorScheme.error
-                            : theme.colorScheme.secondary,
+            child: segments.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        emptyText,
+                        textAlign: TextAlign.center,
+                        style: t.textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    // Reversed so the newest line is always visible at the bottom.
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    itemCount: segments.length,
+                    itemBuilder: (context, i) {
+                      final seg = segments[segments.length - 1 - i];
+                      return _CaptionLine(
+                        key: ValueKey('${showTranslation}_${seg.id}'),
+                        segment: seg,
+                        showTranslation: showTranslation,
+                        isLatest: i == 0,
+                        fontSize: fontSize,
+                        onLongPress: () => onLineAction(seg),
+                        onRetry: onRetry == null ? null : () => onRetry!(seg.id),
+                      );
+                    },
                   ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
     );
   }
+}
 
-  void _showHistorySheet(BuildContext context) {
-    final theme = Theme.of(context);
-    final db = ref.read(appDatabaseProvider);
+class _CaptionLine extends StatelessWidget {
+  const _CaptionLine({
+    super.key,
+    required this.segment,
+    required this.showTranslation,
+    required this.isLatest,
+    required this.fontSize,
+    required this.onLongPress,
+    this.onRetry,
+  });
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+  final CaptionSegment segment;
+  final bool showTranslation;
+  final bool isLatest;
+  final double fontSize;
+  final VoidCallback onLongPress;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final s = segment;
+    // Replies are typed by the user: their own text sits in the translation
+    // pane, the translated version in the speaker pane.
+    final text = showTranslation
+        ? (s.isReply ? s.source : s.translation)
+        : (s.isReply ? s.translation : s.source);
+    final pending = showTranslation && !s.isReply && s.translation.isEmpty;
+    final dim = !isLatest;
+
+    Widget body;
+    if (pending && s.failed) {
+      body = InkWell(
+        onTap: onRetry,
+        child: Row(
+          children: [
+            Icon(Icons.refresh_rounded, color: cs.error, size: 20),
+            const SizedBox(width: 6),
+            Text('Translation failed — tap to retry', style: TextStyle(color: cs.error)),
+          ],
+        ),
+      );
+    } else if (pending) {
+      body = _TypingDots(color: cs.primary);
+    } else {
+      body = AnimatedDefaultTextStyle(
+        duration: const Duration(milliseconds: 200),
+        style: TextStyle(
+          fontSize: isLatest ? fontSize : fontSize * 0.86,
+          height: 1.35,
+          fontWeight: isLatest ? FontWeight.w600 : FontWeight.w500,
+          color: cs.onSurface.withValues(alpha: dim ? 0.62 : (s.isFinal ? 1 : 0.85)),
+          fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text),
+              if (!s.isFinal && !showTranslation)
+                TextSpan(text: ' ▍', style: TextStyle(color: cs.primary)),
+              if (showTranslation && s.translating && !s.isReply && isLatest)
+                TextSpan(text: '  •', style: TextStyle(color: cs.primary)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onLongPress: onLongPress,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (s.isReply)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  showTranslation ? 'YOU' : 'YOUR REPLY',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: cs.tertiary,
+                  ),
+                ),
+              ),
+            body,
+          ],
+        ),
       ),
-      builder: (context) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          minChildSize: 0.3,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (context, scrollController) {
-            return Column(
+    );
+  }
+}
+
+class _TypingDots extends StatefulWidget {
+  const _TypingDots({required this.color});
+  final Color color;
+
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 24,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(3, (i) {
+            final phase = ((_c.value * 3) - i).clamp(0.0, 1.0);
+            final o = 0.3 + 0.7 * (1 - (phase - 0.5).abs() * 2).clamp(0.0, 1.0);
+            return Container(
+              margin: const EdgeInsets.only(right: 5),
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: widget.color.withValues(alpha: o),
+                shape: BoxShape.circle,
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+class _ControlBar extends StatelessWidget {
+  const _ControlBar({
+    required this.live,
+    required this.elapsed,
+    required this.onMic,
+    required this.onReply,
+    required this.onSave,
+  });
+
+  final LiveCaptionState live;
+  final Duration? elapsed;
+  final VoidCallback onMic;
+  final VoidCallback onReply;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final active = live.isActive;
+    final starting = live.status == LiveStatus.starting;
+    final micColor = active ? Colors.red.shade600 : cs.primary;
+    final e = elapsed;
+    final time = e == null
+        ? null
+        : '${e.inMinutes.toString().padLeft(2, '0')}:${(e.inSeconds % 60).toString().padLeft(2, '0')}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      child: Row(
+        children: [
+          _SideButton(icon: Icons.keyboard_rounded, label: 'Reply', onTap: onReply),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Caption History Logs',
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const Icon(Icons.history_rounded),
-                    ],
-                  ),
-                ),
-                const Divider(),
-                Expanded(
-                  child: StreamBuilder<List<CaptionEntry>>(
-                    stream: db.watchAllCaptions(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-
-                      final data = snapshot.data ?? [];
-                      if (data.isEmpty) {
-                        return Center(
-                          child: Text(
-                            'No saved history yet.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                Semantics(
+                  button: true,
+                  label: active ? 'Stop live captions' : 'Start live captions',
+                  child: GestureDetector(
+                    onTap: starting ? null : onMic,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        color: micColor,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: micColor.withValues(alpha: 0.35),
+                            blurRadius: active ? 12 + 26 * live.level : 12,
+                            spreadRadius: active ? 2 + 12 * live.level : 0,
                           ),
-                        );
-                      }
-
-                      return ListView.separated(
-                        controller: scrollController,
-                        padding: const EdgeInsets.all(16),
-                        itemCount: data.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final item = data[index];
-                          return Card(
-                            elevation: 0,
-                            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        ],
+                      ),
+                      child: starting
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+                            )
+                          : Icon(
+                              active ? Icons.stop_rounded : Icons.mic_rounded,
+                              color: Colors.white,
+                              size: 38,
                             ),
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: AppColors.speechModuleLight,
-                                child: Icon(Icons.closed_caption_rounded, color: AppColors.speechModule),
-                              ),
-                              title: Text(item.originalText, maxLines: 2, overflow: TextOverflow.ellipsis),
-                              subtitle: item.translatedText != null
-                                  ? Text(
-                                      'Translation: ${item.translatedText}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: theme.colorScheme.secondary),
-                                    )
-                                  : null,
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                                onPressed: () => db.deleteCaption(item.id),
-                              ),
-                              onTap: () {
-                                setState(() {
-                                  _captionText = item.originalText;
-                                  _accumulatedText = item.originalText;
-                                  _currentUtteranceText = '';
-                                  _translatedText = item.translatedText ?? '';
-                                });
-                                Navigator.pop(context);
-                              },
-                            ),
-                          );
-                        },
-                      );
-                    },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  time ?? (live.hasContent ? 'Tap to continue' : 'Tap to start'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.red.shade400 : cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _toggleListening() async {
-    if (_isListening) {
-      await _stopListeningInternal();
-    } else {
-      await _startListeningInternal();
-    }
-  }
-
-  Future<void> _stopListeningInternal() async {
-    _watchdogTimer?.cancel();
-    _watchdogTimer = null;
-
-    final stt = ref.read(speechToTextServiceProvider);
-
-    setState(() {
-      _isListening = false;
-      _isRestarting = false;
-      _isProcessing = true;
-      _statusMessage = 'Translating...';
-    });
-
-    await stt.stopListening();
-
-    // Commit any pending words
-    _commitCurrentUtterance();
-
-    // Perform translation on full captured text
-    if (_captionText.trim().isNotEmpty &&
-        _captionText != 'Listening... Speak now.' &&
-        _captionText != 'No speech detected.') {
-      await _translateCaption(_captionText);
-    } else {
-      setState(() {
-        _captionText = 'No speech detected.';
-      });
-    }
-
-    setState(() {
-      _isProcessing = false;
-      _statusMessage = null;
-    });
-  }
-
-  Future<void> _startListeningInternal({bool isRestart = false}) async {
-    final stt = ref.read(speechToTextServiceProvider);
-
-    // Stop any concurrent audio recorders (e.g. Sound module)
-    try {
-      await ref.read(audioRecorderProvider).stop();
-    } catch (_) {}
-
-    if (!isRestart) {
-      setState(() {
-        _statusMessage = 'Initializing microphone...';
-        _isProcessing = true;
-        _isListening = true;
-        _isRestarting = false;
-      });
-
-      // Start continuous watchdog timer to ensure audio never stops or drops
-      _watchdogTimer?.cancel();
-      _watchdogTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
-        if (_isListening && !_isRestarting) {
-          final inactiveDuration = DateTime.now().difference(_lastActivityTime);
-          if (!stt.isListening || inactiveDuration > const Duration(seconds: 4)) {
-            log.i('Watchdog detected audio silence/drop ($inactiveDuration). Reviving stream...');
-            _safeRestart();
-          }
-        }
-      });
-    }
-
-    final initialized = await stt.initialize(
-      onStatus: (status) {
-        log.i('SpeechToText onStatus: $status (listening=$_isListening, restarting=$_isRestarting)');
-        if ((status == 'done' || status == 'notListening') && _isListening && !_isRestarting) {
-          _safeRestart();
-        }
-      },
-      onError: (error) {
-        log.w('SpeechToText onError: ${error.errorMsg} (listening=$_isListening)');
-        if (_isListening && !_isRestarting) {
-          _safeRestart();
-        }
-      },
-    );
-
-    if (!initialized) {
-      if (!isRestart) {
-        setState(() {
-          _isListening = false;
-          _isProcessing = false;
-          _statusMessage = null;
-          _captionText = 'Failed to initialize speech recognition. Check microphone permissions.';
-        });
-      }
-      return;
-    }
-
-    // Query device locales to select the best match for the selected language
-    final locales = await stt.getSupportedLocales();
-    String? targetLocaleId;
-
-    for (final locale in locales) {
-      final id = locale.localeId.toLowerCase();
-      final matchLang = _selectedSourceLanguage.toLowerCase();
-      if (id.startsWith(matchLang) ||
-          id.split('_').first == matchLang ||
-          id.split('-').first == matchLang) {
-        targetLocaleId = locale.localeId;
-        break;
-      }
-    }
-
-    // Default fallbacks if exact match was not found in device's queried list
-    if (targetLocaleId == null) {
-      if (_selectedSourceLanguage == 'ml') {
-        targetLocaleId = 'ml_IN';
-      } else {
-        targetLocaleId = 'en_US';
-      }
-    }
-
-    log.i('Starting Speech-to-Text with locale: $targetLocaleId (${_selectedSourceLanguage == 'ml' ? 'Malayalam' : 'English'})');
-
-    if (!isRestart) {
-      setState(() {
-        _isListening = true;
-        _isProcessing = false;
-        _statusMessage = null;
-        _currentUtteranceText = '';
-        _currentDbLevel = -160.0;
-      });
-    }
-
-    _lastActivityTime = DateTime.now();
-
-    final success = await stt.startListening(
-      localeId: targetLocaleId,
-      onResult: (text, isFinal) {
-        _lastActivityTime = DateTime.now();
-        if (text.trim().isNotEmpty) {
-          if (isFinal) {
-            _commitCurrentUtterance(text);
-          } else {
-            setState(() {
-              _currentUtteranceText = text;
-              _captionText = _accumulatedText.isEmpty
-                  ? _currentUtteranceText
-                  : '$_accumulatedText $_currentUtteranceText';
-            });
-          }
-          _scrollToBottom(_speechScrollController);
-        }
-      },
-      onSoundLevelChange: (level) {
-        _lastActivityTime = DateTime.now();
-        setState(() {
-          _currentDbLevel = level;
-        });
-      },
-    );
-
-    if (!success && !isRestart) {
-      setState(() {
-        _isListening = false;
-        _captionText = 'Failed to start listening. Please try again.';
-      });
-    }
-  }
-
-  /// Safely commits the current phrase, clears native audio channel, and reconnects smoothly.
-  Future<void> _safeRestart() async {
-    if (!_isListening || _isRestarting || !mounted) return;
-    _isRestarting = true;
-
-    // 1. Commit any completed utterance before restarting session
-    _commitCurrentUtterance();
-
-    log.i('Auto-restarting speech session to maintain non-stop continuous dictation...');
-    
-    // 2. Clear native session
-    final stt = ref.read(speechToTextServiceProvider);
-    await stt.cancelListening();
-
-    // 3. Give Android audio hardware 150ms to release
-    await Future.delayed(const Duration(milliseconds: 150));
-
-    // 4. Update activity time and restart listening
-    _lastActivityTime = DateTime.now();
-    if (_isListening && mounted) {
-      await _startListeningInternal(isRestart: true);
-    }
-    _isRestarting = false;
-  }
-
-  Future<void> _translateCaption(String text) async {
-    final trans = ref.read(translationServiceProvider);
-    final res = await trans.translate(
-      text: text,
-      sourceLang: _selectedSourceLanguage,
-      targetLang: _selectedTargetLanguage,
-    );
-    res.when(
-      success: (translated) {
-        setState(() {
-          _translatedText = translated;
-        });
-        _scrollToBottom(_translationScrollController);
-      },
-      failure: (msg, _) {
-        setState(() {
-          _translatedText = '[Translation failed: $msg]';
-        });
-      },
-    );
-  }
-
-  Future<void> _saveCaptionToDb() async {
-    if (_captionText.trim().isEmpty) return;
-    final db = ref.read(appDatabaseProvider);
-    await db.insertCaption(
-      CaptionEntriesCompanion.insert(
-        originalText: _captionText,
-        translatedText: Value(_translatedText.isNotEmpty ? _translatedText : null),
-        sourceLanguage: Value(_selectedSourceLanguage),
-        targetLanguage: Value(_selectedTargetLanguage),
+            ),
+          ),
+          _SideButton(icon: Icons.bookmark_add_outlined, label: 'Save', onTap: onSave),
+        ],
       ),
     );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Captions saved to history log')),
-      );
-    }
+  }
+}
+
+class _SideButton extends StatelessWidget {
+  const _SideButton({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.filledTonal(
+          onPressed: onTap,
+          icon: Icon(icon),
+          iconSize: 26,
+          style: IconButton.styleFrom(minimumSize: const Size(56, 56)),
+        ),
+        const SizedBox(height: 4),
+        Text(label, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+      ],
+    );
   }
 }

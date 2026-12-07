@@ -5,55 +5,51 @@ import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/settings/providers/settings_providers.dart';
+import 'features/sound/widgets/sound_alert_overlay.dart';
 
 /// Root widget of the Beyond Words application.
-///
-/// Handles:
-/// - Theme selection (light/dark/sepia/high-contrast)
-/// - Font customization (dyslexic font, font scale)
-/// - GoRouter integration
-/// - Global accessibility settings
 class BeyondWordsApp extends ConsumerWidget {
   const BeyondWordsApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Watch settings providers for reactive theme updates.
-    final themeMode = ref.watch(themeModeProvider);
-    final useDyslexicFont = ref.watch(useDyslexicFontProvider);
-    final fontScale = ref.watch(fontScaleProvider);
-    final isHighContrast = ref.watch(highContrastProvider);
+    final settings = ref.watch(settingsProvider);
     final router = ref.watch(appRouterProvider);
 
-    // If high contrast is toggled on, override the theme mode.
-    final effectiveThemeMode =
-        isHighContrast ? AppThemeMode.highContrast : themeMode;
+    final mode = settings.themeMode;
+    final isSystem = mode == AppThemeMode.system;
+    final lightTheme = AppTheme.build(
+      mode: isSystem ? AppThemeMode.light : mode,
+      accent: settings.accent,
+      useDyslexicFont: settings.useDyslexicFont,
+    );
+    final darkTheme = AppTheme.build(
+      mode: AppThemeMode.dark,
+      accent: settings.accent,
+      useDyslexicFont: settings.useDyslexicFont,
+    );
 
     return MaterialApp.router(
-      // ── App Identity ──
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-
-      // ── Theme ──
-      theme: AppTheme.build(
-        mode: effectiveThemeMode,
-        useDyslexicFont: useDyslexicFont,
-        fontScale: fontScale,
-      ),
-
-      // ── Router ──
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: isSystem ? ThemeMode.system : ThemeMode.light,
+      themeAnimationDuration: settings.reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
       routerConfig: router,
-
-      // ── Accessibility ──
       builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final systemScale = mq.textScaler.scale(1.0);
         return MediaQuery(
-          // Respect system font scaling while applying our own scale.
-          data: MediaQuery.of(context).copyWith(
+          data: mq.copyWith(
             textScaler: TextScaler.linear(
-              MediaQuery.of(context).textScaler.scale(1.0) * fontScale,
+              (systemScale * settings.fontScale).clamp(0.8, 2.2),
             ),
+            disableAnimations: settings.reduceMotion || mq.disableAnimations,
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: SoundAlertOverlay(child: child ?? const SizedBox.shrink()),
         );
       },
     );

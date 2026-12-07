@@ -1,164 +1,200 @@
-import 'package:drift/drift.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/config/env.dart';
-import '../../../core/constants/app_constants.dart';
-import '../../../core/database/app_database.dart';
-import '../../../core/utils/result.dart';
+import '../../../core/constants/languages.dart';
 import '../../../core/utils/logger.dart';
-import '../../../features/settings/providers/settings_providers.dart';
-import '../../reading/providers/reading_providers.dart';
+import '../../../core/utils/result.dart';
+import '../../settings/providers/settings_providers.dart';
 import 'ai_provider.dart';
+import 'gemini_provider.dart';
 import 'nvidia_provider.dart';
 
-part 'ai_service.g.dart';
-
-/// Facade service linking AI provider implementations, SharedPreferences API key management,
-/// and local SQLite databases histories.
+/// Facade over the configured AI providers with automatic failover.
 class AIService {
-  AIService({
-    required this.provider,
-    required this.database,
-  });
+  AIService({required this.primary, this.secondary, required this.replyLength});
 
-  final AIProvider provider;
-  final AppDatabase database;
+  final AIProvider primary;
+  final AIProvider? secondary;
+  final AiReplyLength replyLength;
 
-  /// Default system guidance instruction.
-  static const String systemInstruction =
-      'You are Beyond Words AI, a fast accessibility assistant for Deaf, Hard of Hearing, Dyslexia, ADHD, and Autism users. '
-      'IMPORTANT: Provide very short, concise, and direct answers (maximum 2 to 4 bullet points or 2-3 short sentences). Never give lengthy walls of text. Be clear and quick.';
+  bool get isConfigured =>
+      primary.isConfigured || (secondary?.isConfigured ?? false);
 
-  /// Sends a chat message, saves history, calls the AI provider, and logs the response.
-  Future<Result<String>> sendChatMessage({
-    required String conversationId,
-    required String messageContent,
-    String? contextualPrompt,
-  }) async {
-    try {
-      // 1. Save user message to database
-      await database.insertChatMessage(
-        ChatMessagesCompanion.insert(
-          conversationId: conversationId,
-          role: 'user',
-          content: messageContent,
-          context: Value(contextualPrompt),
-        ),
-      );
+  String get activeProviderName =>
+      primary.isConfigured ? primary.providerName : (secondary?.providerName ?? '—');
 
-      // 2. Fetch past conversation messages to provide context
-      final pastMessages = await database.getConversationMessages(conversationId);
-      final formattedMessages = pastMessages
-          .map((m) => {'role': m.role, 'content': m.content})
-          .toList();
-
-      // 3. Request completion from LLM provider
-      final responseResult = await provider.getChatCompletion(
-        messages: formattedMessages,
-        systemInstruction: systemInstruction,
-      );
-
-      return await responseResult.when(
-        success: (assistantReply) async {
-          // 4. Save assistant reply to database
-          await database.insertChatMessage(
-            ChatMessagesCompanion.insert(
-              conversationId: conversationId,
-              role: 'assistant',
-              content: assistantReply,
-              model: Value(provider.providerName),
-            ),
-          );
-          return Result.success(assistantReply);
-        },
-        failure: (msg, exc) async {
-          return Result.failure(msg, exception: exc);
-        },
-      );
-    } catch (e, stack) {
-      log.e('Failed to process chat workflow', error: e, stackTrace: stack);
-      return Result.failure('Workflow failed: $e', exception: e, stackTrace: stack);
-    }
-  }
-
-  /// Context Shortcut: Explain a complex segment of text simply.
-  Future<Result<String>> explainText(String text, String conversationId) {
-    return sendChatMessage(
-      conversationId: conversationId,
-      messageContent: 'Please explain the following text in simple terms, using bullet points for readability:\n\n"$text"',
-      contextualPrompt: 'Explain text snippet',
-    );
-  }
-
-  /// Context Shortcut: Simplify text structure for ADHD/Dyslexia readability.
-  Future<Result<String>> simplifyText(String text, String conversationId) {
-    return sendChatMessage(
-      conversationId: conversationId,
-      messageContent: 'Please simplify and rewrite the following text to make it extremely easy to read for an ADHD/Dyslexic user. Use shorter sentences, clear paragraphs, and bold key concepts:\n\n"$text"',
-      contextualPrompt: 'Simplify text snippet',
-    );
-  }
-
-  /// Context Shortcut: Summarize long speech transcripts or lecture notes.
-  Future<Result<String>> summarizeText(String text, String conversationId) {
-    return sendChatMessage(
-      conversationId: conversationId,
-      messageContent: 'Please summarize the following speech caption transcript or notes. Provide a 2-sentence summary followed by a list of key takeaways:\n\n"$text"',
-      contextualPrompt: 'Summarize transcript',
-    );
-  }
-
-  /// Clears the chat history for a specific conversation.
-  Future<void> clearConversation(String conversationId) async {
-    try {
-      await database.deleteConversation(conversationId);
-      log.i('Cleared conversation: $conversationId');
-    } catch (e, stack) {
-      log.e('Failed to clear conversation history', error: e, stackTrace: stack);
-    }
-  }
-
-  /// Pure utility translation using LLM (no DB history).
-  Future<Result<String>> translateText({
-    required String text,
-    required String sourceLang,
-    required String targetLang,
-  }) async {
-    try {
-      final sourceName = AppConstants.supportedLanguages[sourceLang] ?? sourceLang;
-      final targetName = AppConstants.supportedLanguages[targetLang] ?? targetLang;
-
-      final messages = [
-        {
-          'role': 'user',
-          'content': 'Translate the following text from $sourceName to $targetName. '
-              'Respond ONLY with the translated $targetName text. Do not add quotes, markdown, pronunciation, or explanations:\n\n$text'
-        }
+  List<AIProvider> get _chain => [
+        if (primary.isConfigured) primary,
+        if (secondary != null && secondary!.isConfigured) secondary!,
       ];
 
-      return await provider.getChatCompletion(
-        messages: messages,
-        systemInstruction: 'You are a precise, professional translator. Return ONLY the translated text with zero commentary or extra formatting.',
-      );
+  String get chatSystemPrompt {
+    final length = switch (replyLength) {
+      AiReplyLength.short =>
+        'Keep answers very short: 1-3 short sentences or up to 4 bullets.',
+      AiReplyLength.balanced =>
+        'Keep answers clear and reasonably brief. Prefer short paragraphs and bullet lists.',
+      AiReplyLength.detailed =>
+        'Give thorough, well-structured answers with headings and bullet lists when useful.',
+    };
+    return 'You are Beyond Words AI, a warm, patient assistant built for Deaf and '
+        'hard-of-hearing people and for people with dyslexia, ADHD or autism. '
+        'Use plain, literal language and short sentences. Avoid idioms and sarcasm. '
+        'Use Markdown formatting (bold key words, bullet lists). '
+        'Reply in the same language the user writes in (English, Malayalam, Hindi, Tamil, '
+        'or any other Indian language). $length';
+  }
+
+  /// Streams a reply, falling back to the secondary provider if the primary
+  /// fails before producing any text.
+  Stream<String> streamChat(
+    List<AiMessage> history, {
+    String? system,
+    double temperature = 0.6,
+    int? maxTokens,
+  }) async* {
+    final chain = _chain;
+    if (chain.isEmpty) {
+      throw AiException('No AI provider is configured. Add an API key in Settings → AI.',
+          retryable: false);
+    }
+    final tokens = maxTokens ??
+        switch (replyLength) {
+          AiReplyLength.short => 400,
+          AiReplyLength.balanced => 1000,
+          AiReplyLength.detailed => 2000,
+        };
+    AiException? lastError;
+    for (final provider in chain) {
+      var emitted = false;
+      try {
+        await for (final chunk in provider.streamChat(
+          messages: history,
+          system: system ?? chatSystemPrompt,
+          temperature: temperature,
+          maxTokens: tokens,
+        )) {
+          emitted = true;
+          yield chunk;
+        }
+        return;
+      } on AiException catch (e) {
+        if (emitted) rethrow;
+        lastError = e;
+        log.w('${provider.providerName} failed, trying next: ${e.message}');
+      } catch (e) {
+        if (emitted) rethrow;
+        lastError = AiException('${provider.providerName}: $e');
+      }
+    }
+    throw lastError ?? AiException('AI is unavailable right now.');
+  }
+
+  /// One-shot completion with failover.
+  Future<Result<String>> complete(
+    String prompt, {
+    String? system,
+    double temperature = 0.3,
+    int maxTokens = 1500,
+  }) async {
+    try {
+      final buffer = StringBuffer();
+      await for (final c in streamChat(
+        [AiMessage('user', prompt)],
+        system: system,
+        temperature: temperature,
+        maxTokens: maxTokens,
+      ).timeout(const Duration(seconds: 45))) {
+        buffer.write(c);
+      }
+      final text = buffer.toString().trim();
+      return text.isEmpty
+          ? const Result.failure('The AI returned an empty reply.')
+          : Result.success(text);
+    } on AiException catch (e) {
+      return Result.failure(e.message);
+    } on TimeoutException {
+      return const Result.failure('The AI took too long to reply. Please try again.');
     } catch (e) {
-      return Result.failure('AI Translation failed: $e');
+      return Result.failure('AI request failed: $e');
     }
   }
-}
 
-@Riverpod(keepAlive: true)
-AIService aiService(AiServiceRef ref) {
-  // Inject Drift Database
-  final db = ref.watch(appDatabaseProvider);
-  
-  // Load NVIDIA API Key from Shared preferences
-  final prefs = ref.watch(sharedPreferencesProvider).value;
-  String key = prefs?.getString(AppConstants.prefNvidiaApiKey) ?? '';
-  
-  if (key.trim().isEmpty) {
-    key = Env.nvidiaApiKey;
+  // ── Reading / accessibility helpers ──
+
+  Future<Result<String>> simplify(String text) => complete(
+        'Rewrite the text below so it is very easy to read for someone with dyslexia '
+        'or ADHD. Use short sentences, simple words, and short paragraphs. Bold the key '
+        'ideas. Keep the original language of the text. Output only the rewritten text.'
+        '\n\nTEXT:\n$text',
+      );
+
+  Future<Result<String>> summarize(String text) => complete(
+        'Summarise the text below. Start with a 2-sentence summary, then list the key '
+        'points as short bullets. Use the same language as the text.\n\nTEXT:\n$text',
+      );
+
+  Future<Result<String>> explain(String text) => complete(
+        'Explain the text below in simple, literal language as if to a curious '
+        'teenager. Define any difficult words in a short "Words to know" list. '
+        'Use the same language as the text.\n\nTEXT:\n$text',
+      );
+
+  Future<Result<String>> translate(String text, String targetCode) {
+    final target = AppLanguages.byCode(targetCode).name;
+    return complete(
+      'Translate the text below into $target. Output ONLY the $target translation, '
+      'with no notes, quotes or transliteration.\n\nTEXT:\n$text',
+      system: 'You are a precise professional translator for Indian languages.',
+      temperature: 0.1,
+    );
   }
 
-  final provider = NvidiaProvider(apiKey: key);
-  return AIService(provider: provider, database: db);
+  /// Extracts text from an image with a vision model (supports Malayalam,
+  /// Tamil, Hindi and other Indian scripts that on-device OCR cannot read).
+  Future<Result<String>> extractTextFromImage(Uint8List bytes, String mimeType) async {
+    const prompt =
+        'Extract ALL readable text from this image exactly as written, in its original '
+        'language and script (it may be English, Malayalam, Tamil, Hindi or another '
+        'Indian language). Preserve line breaks and paragraph order. Output only the '
+        'extracted text with no commentary. If there is no text, output NO_TEXT.';
+    String? lastError;
+    for (final p in _chain) {
+      final r = await p.vision(imageBytes: bytes, mimeType: mimeType, prompt: prompt);
+      final text = r.getOrNull();
+      if (text != null) {
+        if (text.trim() == 'NO_TEXT') {
+          return const Result.failure('No text was found in the image.');
+        }
+        return Result.success(text);
+      }
+      lastError = r.when(success: (_) => null, failure: (m, _) => m);
+    }
+    return Result.failure(lastError ?? 'No AI provider is configured.');
+  }
 }
+
+/// Shared HTTP client for AI calls (keeps connections warm).
+final aiHttpClientProvider = Provider<http.Client>((ref) {
+  final c = http.Client();
+  ref.onDispose(c.close);
+  return c;
+});
+
+final aiServiceProvider = Provider<AIService>((ref) {
+  final s = ref.watch(settingsProvider);
+  final client = ref.watch(aiHttpClientProvider);
+  final nvidiaKey = s.nvidiaKey.isNotEmpty ? s.nvidiaKey : Env.nvidiaApiKey;
+  final nvidia = NvidiaProvider(apiKey: nvidiaKey, client: client);
+  final gemini = GeminiProvider(apiKey: s.geminiKey, model: s.geminiModel, client: client);
+  final useGemini = s.aiProvider == AiProviderType.gemini && gemini.isConfigured;
+  return AIService(
+    primary: useGemini ? gemini : nvidia,
+    secondary: useGemini ? nvidia : gemini,
+    replyLength: s.aiReplyLength,
+  );
+});

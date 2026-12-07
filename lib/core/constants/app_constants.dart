@@ -13,7 +13,7 @@ class AppConstants {
 
   // ── Database ──
   static const String databaseName = 'beyond_words_db';
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   // ── Shared Preferences Keys ──
   static const String prefThemeMode = 'theme_mode';

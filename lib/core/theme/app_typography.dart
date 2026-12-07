@@ -23,7 +23,6 @@ class AppTypography {
   /// for users who benefit from it.
   static TextTheme textTheme({
     bool useDyslexicFont = false,
-    double fontScale = 1.0,
   }) {
     final TextTheme base = useDyslexicFont
         ? _dyslexicTextTheme()
@@ -32,53 +31,53 @@ class AppTypography {
     return base.copyWith(
       // Display
       displayLarge: base.displayLarge?.copyWith(
-        fontSize: 57.0 * fontScale,
+        fontSize: 57.0,
         fontWeight: FontWeight.w400,
         letterSpacing: -0.25,
         height: 1.12,
       ),
       displayMedium: base.displayMedium?.copyWith(
-        fontSize: 45.0 * fontScale,
+        fontSize: 45.0,
         fontWeight: FontWeight.w400,
         height: 1.16,
       ),
       displaySmall: base.displaySmall?.copyWith(
-        fontSize: 36.0 * fontScale,
+        fontSize: 36.0,
         fontWeight: FontWeight.w400,
         height: 1.22,
       ),
 
       // Headline
       headlineLarge: base.headlineLarge?.copyWith(
-        fontSize: 32.0 * fontScale,
+        fontSize: 32.0,
         fontWeight: FontWeight.w600,
         height: 1.25,
       ),
       headlineMedium: base.headlineMedium?.copyWith(
-        fontSize: 28.0 * fontScale,
+        fontSize: 28.0,
         fontWeight: FontWeight.w600,
         height: 1.29,
       ),
       headlineSmall: base.headlineSmall?.copyWith(
-        fontSize: 24.0 * fontScale,
+        fontSize: 24.0,
         fontWeight: FontWeight.w600,
         height: 1.33,
       ),
 
       // Title
       titleLarge: base.titleLarge?.copyWith(
-        fontSize: 22.0 * fontScale,
+        fontSize: 22.0,
         fontWeight: FontWeight.w600,
         height: 1.27,
       ),
       titleMedium: base.titleMedium?.copyWith(
-        fontSize: 18.0 * fontScale,
+        fontSize: 18.0,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.15,
         height: 1.33,
       ),
       titleSmall: base.titleSmall?.copyWith(
-        fontSize: 16.0 * fontScale,
+        fontSize: 16.0,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.1,
         height: 1.38,
@@ -86,19 +85,19 @@ class AppTypography {
 
       // Body (minimum 16sp for accessibility)
       bodyLarge: base.bodyLarge?.copyWith(
-        fontSize: 18.0 * fontScale,
+        fontSize: 18.0,
         fontWeight: FontWeight.w400,
         letterSpacing: 0.15,
         height: 1.5,
       ),
       bodyMedium: base.bodyMedium?.copyWith(
-        fontSize: 16.0 * fontScale,
+        fontSize: 16.0,
         fontWeight: FontWeight.w400,
         letterSpacing: 0.25,
         height: 1.5,
       ),
       bodySmall: base.bodySmall?.copyWith(
-        fontSize: 14.0 * fontScale,
+        fontSize: 14.0,
         fontWeight: FontWeight.w400,
         letterSpacing: 0.4,
         height: 1.43,
@@ -106,19 +105,19 @@ class AppTypography {
 
       // Label
       labelLarge: base.labelLarge?.copyWith(
-        fontSize: 16.0 * fontScale,
+        fontSize: 16.0,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.1,
         height: 1.38,
       ),
       labelMedium: base.labelMedium?.copyWith(
-        fontSize: 14.0 * fontScale,
+        fontSize: 14.0,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.5,
         height: 1.33,
       ),
       labelSmall: base.labelSmall?.copyWith(
-        fontSize: 12.0 * fontScale,
+        fontSize: 12.0,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.5,
         height: 1.45,

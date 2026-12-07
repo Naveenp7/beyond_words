@@ -1,18 +1,20 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:drift/drift.dart' show Value;
-import '../../../core/constants/ui_constants.dart';
+import '../../../core/constants/languages.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/database/database_provider.dart';
 import '../../../core/router/route_names.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../shared/widgets/accessible_card.dart';
-import '../../../shared/widgets/loading_indicator.dart';
-import '../providers/reading_providers.dart';
-import '../services/image_picker_service.dart';
+import '../../../shared/widgets/ui_kit.dart';
+import '../../settings/providers/settings_providers.dart';
 import '../services/ocr_service.dart';
 import 'reading_view_screen.dart';
+
+final _scanModeProvider = StateProvider<ScanMode>((ref) => ScanMode.offline);
 
 class ReadingScreen extends ConsumerStatefulWidget {
   const ReadingScreen({super.key});
@@ -22,106 +24,145 @@ class ReadingScreen extends ConsumerStatefulWidget {
 }
 
 class _ReadingScreenState extends ConsumerState<ReadingScreen> {
-  bool _isProcessing = false;
-  String? _statusMessage;
+  String? _busy;
 
-  Future<void> _processImageSource(bool isCamera) async {
-    final picker = ref.read(imagePickerServiceProvider);
+  Future<void> _scan({required bool camera}) async {
     final ocr = ref.read(ocrServiceProvider);
-    final db = ref.read(appDatabaseProvider);
-
-    setState(() {
-      _isProcessing = true;
-      _statusMessage = 'Selecting image...';
-    });
-
-    final imageResult = isCamera
-        ? await picker.pickImageFromCamera()
-        : await picker.pickImageFromGallery();
-
-    await imageResult.when(
-      success: (file) async {
-        setState(() {
-          _statusMessage = 'Extracting text...';
-        });
-
-        final ocrResult = await ocr.extractText(file);
-        await ocrResult.when(
-          success: (extractedText) async {
-            // Save to Drift database
-            final entryId = await db.insertOcrEntry(
-              OcrEntriesCompanion.insert(
-                imagePath: file.path,
-                extractedText: extractedText,
-                title: Value('Scan ${DateTime.now().hour}:${DateTime.now().minute}'),
-              ),
-            );
-
-            setState(() {
-              _isProcessing = false;
-              _statusMessage = null;
-            });
-
-            if (mounted) {
-              await Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (context) => ReadingViewScreen(
-                    text: extractedText,
-                    title: 'Extracted Text',
-                    sessionId: entryId,
-                  ),
+    final mode = ref.read(_scanModeProvider);
+    try {
+      final file = await ocr.pick(camera: camera);
+      if (file == null) return;
+      setState(() => _busy = mode == ScanMode.ai
+          ? 'Reading text with AI…\nWorks with Indian languages'
+          : 'Extracting text…');
+      final result = await ocr.extract(file, mode);
+      if (!mounted) return;
+      setState(() => _busy = null);
+      await result.when(
+        success: (text) async {
+          final lang = AppLanguages.detect(text);
+          final now = DateTime.now();
+          final id = await ref.read(appDatabaseProvider).insertOcrEntry(
+                OcrEntriesCompanion.insert(
+                  imagePath: file.path,
+                  extractedText: text,
+                  language: Value(lang.code),
+                  title: Value(_titleFrom(text, now)),
                 ),
               );
-            }
-          },
-          failure: (msg, _) {
-            _showError(msg);
-          },
-        );
-      },
-      failure: (msg, _) {
-        setState(() {
-          _isProcessing = false;
-          _statusMessage = null;
-        });
-        // Image picking cancelled, no dialog needed.
-      },
-    );
+          if (mounted) _open(text, _titleFrom(text, now), id);
+        },
+        failure: (msg, _) async => _showError(msg),
+      );
+    } on PlatformException catch (e) {
+      setState(() => _busy = null);
+      _showError(e.code == 'camera_access_denied'
+          ? 'Camera permission is needed to scan text.'
+          : 'Could not open ${camera ? 'camera' : 'gallery'}: ${e.message}');
+    } catch (e) {
+      setState(() => _busy = null);
+      _showError('Something went wrong: $e');
+    }
   }
 
-  void _showError(String message) {
-    setState(() {
-      _isProcessing = false;
-      _statusMessage = null;
-    });
+  String _titleFrom(String text, DateTime now) {
+    final first = text.trim().split('\n').first.trim();
+    if (first.isEmpty) return 'Scan ${now.day}/${now.month}';
+    return first.length > 40 ? '${first.substring(0, 40)}…' : first;
+  }
 
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Extraction Error'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
+  void _open(String text, String title, int? id) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ReadingViewScreen(text: text, title: title, entryId: id),
       ),
     );
   }
 
+  void _showError(String msg) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.find_in_page_outlined, size: 36),
+        title: const Text('Could not read text'),
+        content: Text(msg),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  Future<void> _pasteOrType() async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final controller = TextEditingController(text: '');
+    final text = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Type or paste text', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 6,
+              maxLines: 12,
+              decoration: const InputDecoration(hintText: 'Any language — English, മലയാളം, हिन्दी, தமிழ்…'),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if ((clip?.text ?? '').trim().isNotEmpty)
+                  TextButton.icon(
+                    icon: const Icon(Icons.content_paste_rounded),
+                    label: const Text('Paste'),
+                    onPressed: () => controller.text = clip!.text!,
+                  ),
+                const Spacer(),
+                FilledButton.icon(
+                  icon: const Icon(Icons.chrome_reader_mode_rounded),
+                  label: const Text('Open reader'),
+                  onPressed: () => Navigator.pop(ctx, controller.text),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    final now = DateTime.now();
+    final title = _titleFrom(text, now);
+    final id = await ref.read(appDatabaseProvider).insertOcrEntry(
+          OcrEntriesCompanion.insert(
+            imagePath: '',
+            extractedText: text.trim(),
+            language: Value(AppLanguages.detect(text).code),
+            title: Value(title),
+          ),
+        );
+    if (mounted) _open(text.trim(), title, id);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final mode = ref.watch(_scanModeProvider);
     final db = ref.watch(appDatabaseProvider);
-    final theme = Theme.of(context);
+    final haptics = ref.watch(settingsProvider.select((s) => s.haptics));
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 20,
         title: const Text('Reading Assistant'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
+            icon: const Icon(Icons.tune_rounded),
             onPressed: () => context.pushNamed(RouteNames.settings),
           ),
         ],
@@ -129,151 +170,221 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.only(bottom: 40),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
             children: [
-              // ── Headline greeting ──
-              Padding(
-                padding: const EdgeInsets.all(UIConstants.spacingLg),
-                child: Text(
-                  'Transform print or images into customized reading views.',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+              Text(
+                'Turn photos, documents and signs into a calm, readable page that can be read aloud.',
+                style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              SegmentedButton<ScanMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ScanMode.offline,
+                    icon: Icon(Icons.offline_bolt_outlined),
+                    label: Text('English · offline'),
                   ),
-                ),
+                  ButtonSegment(
+                    value: ScanMode.ai,
+                    icon: Icon(Icons.auto_awesome_outlined),
+                    label: Text('All languages · AI'),
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (s) {
+                  if (haptics) HapticFeedback.selectionClick();
+                  ref.read(_scanModeProvider.notifier).state = s.first;
+                },
               ),
-
-              // ── Selection Buttons ──
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ActionTile(
+                      icon: Icons.document_scanner_rounded,
+                      title: 'Scan with camera',
+                      subtitle: 'Books, letters, signs',
+                      color: AppColors.readingModule,
+                      onTap: () => _scan(camera: true),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ActionTile(
+                      icon: Icons.photo_library_rounded,
+                      title: 'From gallery',
+                      subtitle: 'Screenshots, photos',
+                      color: AppColors.info,
+                      onTap: () => _scan(camera: false),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SurfaceCard(
+                onTap: _pasteOrType,
                 child: Row(
                   children: [
+                    const IconBadge(icon: Icons.edit_note_rounded, color: AppColors.aiModule),
+                    const SizedBox(width: 14),
                     Expanded(
-                      child: AccessibleCard(
-                        onTap: () => _processImageSource(true),
-                        color: AppColors.readingModuleLight,
-                        child: Column(
-                          children: [
-                            const Icon(Icons.camera_alt_rounded, size: 40, color: AppColors.readingModule),
-                            const SizedBox(height: 8),
-                            Text('Camera Scan', style: theme.textTheme.titleSmall?.copyWith(color: AppColors.readingModule)),
-                          ],
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Type or paste text',
+                              style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          Text('Open any text in the reader',
+                              style: t.textTheme.bodySmall
+                                  ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                        ],
                       ),
                     ),
-                    Expanded(
-                      child: AccessibleCard(
-                        onTap: () => _processImageSource(false),
-                        color: AppColors.readingModuleLight,
-                        child: Column(
-                          children: [
-                            const Icon(Icons.photo_library_rounded, size: 40, color: AppColors.readingModule),
-                            const SizedBox(height: 8),
-                            Text('Import Image', style: theme.textTheme.titleSmall?.copyWith(color: AppColors.readingModule)),
-                          ],
-                        ),
-                      ),
-                    ),
+                    const Icon(Icons.chevron_right_rounded),
                   ],
                 ),
               ),
-
-              const SizedBox(height: UIConstants.spacingLg),
-
-              // ── OCR Scan History List ──
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: UIConstants.spacingLg),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Saved Scan History', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                    const Icon(Icons.history_rounded, size: 20),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: UIConstants.spacingSm),
-
               StreamBuilder<List<OcrEntry>>(
                 stream: db.watchAllOcrEntries(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Padding(
-                      padding: EdgeInsets.all(40),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-
-                  final data = snapshot.data ?? [];
-                  if (data.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.all(40),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Icon(Icons.notes_rounded, size: 48, color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.3)),
-                            const SizedBox(height: 12),
-                            Text('No scans yet', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                          ],
-                        ),
+                builder: (context, snap) {
+                  final items = snap.data ?? const <OcrEntry>[];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SectionTitle(
+                        'Your documents',
+                        action: items.isEmpty
+                            ? null
+                            : Text('${items.length}', style: t.textTheme.labelLarge),
                       ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: data.length,
-                    itemBuilder: (context, index) {
-                      final item = data[index];
-                      return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.readingModuleLight,
-                          child: Icon(Icons.description_rounded, color: AppColors.readingModule),
-                        ),
-                        title: Text(item.title ?? 'Scan ${item.id}'),
-                        subtitle: Text(
-                          item.extractedText.replaceAll('\n', ' '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => db.deleteOcrEntry(item.id),
-                            ),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
-                        onTap: () {
-                          Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (context) => ReadingViewScreen(
-                                text: item.extractedText,
-                                title: item.title ?? 'Saved Scan',
-                                sessionId: item.id,
+                      if (items.isEmpty)
+                        const SurfaceCard(
+                          child: EmptyHint(
+                            icon: Icons.menu_book_outlined,
+                            title: 'No documents yet',
+                            message: 'Scanned and pasted text is saved here so you can read it again.',
+                          ),
+                        )
+                      else
+                        ...items.map(
+                          (e) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Dismissible(
+                              key: ValueKey(e.id),
+                              direction: DismissDirection.endToStart,
+                              background: Container(
+                                alignment: Alignment.centerRight,
+                                padding: const EdgeInsets.only(right: 24),
+                                decoration: BoxDecoration(
+                                  color: t.colorScheme.errorContainer,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Icon(Icons.delete_rounded, color: t.colorScheme.onErrorContainer),
+                              ),
+                              onDismissed: (_) => db.deleteOcrEntry(e.id),
+                              child: SurfaceCard(
+                                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                                onTap: () => _open(e.extractedText, e.title ?? 'Document', e.id),
+                                child: Row(
+                                  children: [
+                                    IconBadge(
+                                      icon: e.imagePath.isEmpty
+                                          ? Icons.notes_rounded
+                                          : Icons.image_outlined,
+                                      color: AppColors.readingModule,
+                                      size: 40,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            e.title ?? 'Document',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: t.textTheme.titleSmall
+                                                ?.copyWith(fontWeight: FontWeight.w700),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${AppLanguages.nameOf(e.language)} · '
+                                            '${e.extractedText.split(RegExp(r'\s+')).length} words · '
+                                            '${e.createdAt.day}/${e.createdAt.month}',
+                                            style: t.textTheme.bodySmall?.copyWith(
+                                                color: t.colorScheme.onSurfaceVariant),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_right_rounded),
+                                  ],
+                                ),
                               ),
                             ),
-                          );
-                        },
-                      );
-                    },
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),
             ],
           ),
-
-          // ── Text Extraction Overlay Indicator ──
-          if (_isProcessing)
-            Container(
-              color: Colors.black.withValues(alpha: 0.6),
-              child: LoadingIndicator(
-                message: _statusMessage ?? 'Processing...',
-                color: Colors.white,
+          if (_busy != null)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black54,
+                child: Center(
+                  child: SurfaceCard(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 16),
+                        Text(_busy!, textAlign: TextAlign.center),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return SurfaceCard(
+      onTap: onTap,
+      color: AppColors.container(context, color),
+      borderColor: color.withValues(alpha: 0.3),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IconBadge(icon: icon, color: color, filled: true, size: 48),
+          const SizedBox(height: 14),
+          Text(title, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text(subtitle,
+              style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
         ],
       ),
     );

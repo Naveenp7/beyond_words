@@ -50,14 +50,16 @@ class AppDatabase extends _$AppDatabase {
         await m.createAll();
       },
       onUpgrade: (Migrator m, int from, int to) async {
-        // Future migrations go here.
-        // Example:
-        // if (from < 2) {
-        //   await m.addColumn(captionEntries, captionEntries.newColumn);
-        // }
+        if (from < 2) {
+          // v2 re-mapped sound categories; old rows use incompatible indices.
+          await customStatement('DELETE FROM detected_sounds');
+        }
       },
       beforeOpen: (details) async {
-        // Enable foreign keys for referential integrity.
+        // The background sound service writes through its own connection,
+        // so use WAL + a busy timeout to share the file safely.
+        await customStatement('PRAGMA journal_mode = WAL');
+        await customStatement('PRAGMA busy_timeout = 4000');
         await customStatement('PRAGMA foreign_keys = ON');
       },
     );
@@ -203,6 +205,29 @@ class AppDatabase extends _$AppDatabase {
     return latest.values.toList();
   }
 
+  /// Deletes a single chat message.
+  Future<int> deleteChatMessage(int id) {
+    return (delete(chatMessages)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// Watches one row per conversation (its first user message) for the
+  /// conversation list, newest conversation first.
+  Stream<List<ChatMessage>> watchConversationHeads() {
+    return (select(chatMessages)..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .watch()
+        .map((all) {
+      final heads = <String, ChatMessage>{};
+      final latest = <String, DateTime>{};
+      for (final m in all) {
+        if (m.role == 'user') heads.putIfAbsent(m.conversationId, () => m);
+        latest[m.conversationId] = m.createdAt;
+      }
+      final list = heads.values.toList()
+        ..sort((a, b) => latest[b.conversationId]!.compareTo(latest[a.conversationId]!));
+      return list;
+    });
+  }
+
   /// Deletes all messages in a conversation.
   Future<int> deleteConversation(String conversationId) {
     return (delete(chatMessages)
@@ -231,6 +256,32 @@ class AppDatabase extends _$AppDatabase {
     return (select(detectedSounds)
           ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)]))
         .watch();
+  }
+
+  /// Watches the most recent [limit] detected sounds.
+  Stream<List<DetectedSound>> watchRecentDetectedSounds({int limit = 100}) {
+    return (select(detectedSounds)
+          ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)])
+          ..limit(limit))
+        .watch();
+  }
+
+  /// Deletes every detected sound.
+  Future<int> clearDetectedSounds() => delete(detectedSounds).go();
+
+  /// Deletes every saved caption.
+  Future<int> clearCaptions() => delete(captionEntries).go();
+
+  /// Deletes every OCR scan.
+  Future<int> clearOcrEntries() => delete(ocrEntries).go();
+
+  /// Deletes every chat message.
+  Future<int> clearAllChats() => delete(chatMessages).go();
+
+  /// Updates the stored text of an OCR entry (after edits).
+  Future<void> updateOcrText(int id, String text) {
+    return (update(ocrEntries)..where((t) => t.id.equals(id)))
+        .write(OcrEntriesCompanion(extractedText: Value(text)));
   }
 
   /// Deletes all detected sounds older than [cutoff].
