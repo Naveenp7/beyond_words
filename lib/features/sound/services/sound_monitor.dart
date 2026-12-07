@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 import 'dart:io';
 
 import 'package:drift/drift.dart' show TableUpdate;
@@ -88,8 +89,7 @@ class SoundMonitorState {
 /// Result of trying to start monitoring, for UI messaging.
 enum StartResult { started, micDenied, failed }
 
-final soundMonitorProvider =
-    NotifierProvider<SoundMonitor, SoundMonitorState>(SoundMonitor.new);
+final soundMonitorProvider = NotifierProvider<SoundMonitor, SoundMonitorState>(SoundMonitor.new);
 
 /// Controls the background sound-awareness service from the UI isolate.
 class SoundMonitor extends Notifier<SoundMonitorState> {
@@ -108,7 +108,8 @@ class SoundMonitor extends Notifier<SoundMonitorState> {
     // Push setting changes to the running service.
     ref.listen<AppSettings>(settingsProvider, (prev, next) {
       if (prev == null) return;
-      final changed = prev.soundSensitivity != next.soundSensitivity ||
+      final changed =
+          prev.soundSensitivity != next.soundSensitivity ||
           prev.soundCooldownSec != next.soundCooldownSec ||
           prev.soundNotify != next.soundNotify ||
           prev.soundVibrate != next.soundVibrate ||
@@ -119,10 +120,7 @@ class SoundMonitor extends Notifier<SoundMonitorState> {
     // Re-attach to a service that survived an app restart.
     Future.microtask(() async {
       if (await FlutterForegroundTask.isRunningService) {
-        state = state.copyWith(
-          status: SoundMonitorStatus.listening,
-          startedAt: DateTime.now(),
-        );
+        state = state.copyWith(status: SoundMonitorStatus.listening, startedAt: DateTime.now());
         FlutterForegroundTask.sendDataToTask({'cmd': SoundIpc.cmdPing});
         _pushConfig(ref.read(settingsProvider));
       } else if (ref.read(settingsProvider).soundAutoStart) {
@@ -156,11 +154,12 @@ class SoundMonitor extends Notifier<SoundMonitorState> {
   void _pushConfig(AppSettings s) {
     FlutterForegroundTask.sendDataToTask({
       'cmd': SoundIpc.cmdConfig,
-      'config': DetectorConfig(
-        sensitivity: s.soundSensitivity,
-        disabledCategories: s.soundDisabledCategories,
-        cooldownSec: s.soundCooldownSec,
-      ).toJson(),
+      'config':
+          DetectorConfig(
+            sensitivity: s.soundSensitivity,
+            disabledCategories: s.soundDisabledCategories,
+            cooldownSec: s.soundCooldownSec,
+          ).toJson(),
       'notify': s.soundNotify,
       'vibrate': s.soundVibrate,
     });
@@ -170,16 +169,12 @@ class SoundMonitor extends Notifier<SoundMonitorState> {
     if (data is! Map) return;
     switch (data['type']) {
       case SoundIpc.msgLevel:
-        final top = (data['top'] as List<dynamic>? ?? const [])
-            .map((e) {
+        final top =
+            (data['top'] as List<dynamic>? ?? const []).map((e) {
               final l = e as List<dynamic>;
               return MapEntry(l[0] as String, (l[1] as num).toDouble());
-            })
-            .toList();
-        state = state.copyWith(
-          dbfs: (data['db'] as num?)?.toDouble() ?? -120,
-          topSounds: top,
-        );
+            }).toList();
+        state = state.copyWith(dbfs: (data['db'] as num?)?.toDouble() ?? -120, topSounds: top);
       case SoundIpc.msgEvent:
         final cat = SoundCategories.byId(data['cat'] as String? ?? '');
         if (cat == null) return;
@@ -258,6 +253,10 @@ class SoundMonitor extends Notifier<SoundMonitorState> {
         notificationText: 'You will be alerted on your phone and watch',
         notificationButtons: const [NotificationButton(id: 'stop', text: 'Stop')],
         notificationInitialRoute: '/sound',
+        notificationIcon: const NotificationIcon(
+          metaDataName: 'com.beyondwords.service.NOTIFICATION_ICON',
+          backgroundColor: Color(0xFF6A5CF0),
+        ),
         callback: soundTaskCallback,
       );
       if (result is ServiceRequestFailure) {

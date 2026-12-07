@@ -438,6 +438,7 @@ class _SoundSectionState extends ConsumerState<_SoundSection> {
           Text('Sensitivity', style: t.textTheme.labelLarge),
           const SizedBox(height: 8),
           SegmentedButton<int>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: 0, label: Text('Low')),
               ButtonSegment(value: 1, label: Text('Balanced')),
@@ -651,6 +652,7 @@ class _AiSectionState extends ConsumerState<_AiSection> {
           Text('Provider', style: t.textTheme.labelLarge),
           const SizedBox(height: 8),
           SegmentedButton<AiProviderType>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(
                   value: AiProviderType.nvidia,
@@ -728,6 +730,7 @@ class _AiSectionState extends ConsumerState<_AiSection> {
           Text('Reply length', style: t.textTheme.labelLarge),
           const SizedBox(height: 8),
           SegmentedButton<AiReplyLength>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: AiReplyLength.short, label: Text('Short')),
               ButtonSegment(value: AiReplyLength.balanced, label: Text('Balanced')),

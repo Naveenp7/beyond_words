@@ -12,6 +12,7 @@ import '../../features/sound/screens/sound_screen.dart';
 import '../../features/sound/services/sound_monitor.dart';
 import '../../features/speech/screens/speech_screen.dart';
 import '../../features/speech/services/live_caption_controller.dart';
+import 'floating_nav_bar.dart';
 import 'route_names.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -24,41 +25,51 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _ScaffoldWithNavBar(shell: shell),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: RouteNames.homePath,
-              name: RouteNames.home,
-              builder: (_, __) => const HomeScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: RouteNames.speechPath,
-              name: RouteNames.speech,
-              builder: (_, __) => const SpeechScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: RouteNames.soundPath,
-              name: RouteNames.sound,
-              builder: (_, __) => const SoundScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: RouteNames.readingPath,
-              name: RouteNames.reading,
-              builder: (_, __) => const ReadingScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: RouteNames.aiPath,
-              name: RouteNames.ai,
-              builder: (_, __) => const AiChatScreen(),
-            ),
-          ]),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.homePath,
+                name: RouteNames.home,
+                builder: (_, __) => const HomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.speechPath,
+                name: RouteNames.speech,
+                builder: (_, __) => const SpeechScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.soundPath,
+                name: RouteNames.sound,
+                builder: (_, __) => const SoundScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.readingPath,
+                name: RouteNames.reading,
+                builder: (_, __) => const ReadingScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RouteNames.aiPath,
+                name: RouteNames.ai,
+                builder: (_, __) => const AiChatScreen(),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(
@@ -71,6 +82,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
+const _tabs = [
+  NavTab(Icons.home_outlined, Icons.home_rounded, 'Home', 'Home'),
+  NavTab(
+    Icons.translate_outlined,
+    Icons.translate_rounded,
+    'Live',
+    'Live speech captions and translation',
+  ),
+  NavTab(Icons.hearing_outlined, Icons.hearing_rounded, 'Sounds', 'Sound awareness alerts'),
+  NavTab(Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Read', 'Reading assistant'),
+  NavTab(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'AI', 'AI assistant'),
+];
+
 class _ScaffoldWithNavBar extends ConsumerWidget {
   const _ScaffoldWithNavBar({required this.shell});
 
@@ -81,54 +105,19 @@ class _ScaffoldWithNavBar extends ConsumerWidget {
     final live = ref.watch(liveCaptionProvider.select((s) => s.isActive));
     final sound = ref.watch(soundMonitorProvider.select((s) => s.isActive));
     final haptics = ref.watch(settingsProvider.select((s) => s.haptics));
-
-    Widget dot(Widget icon, bool on, Color color) => on
-        ? Badge(
-            smallSize: 9,
-            backgroundColor: color,
-            child: icon,
-          )
-        : icon;
+    final reduceMotion = ref.watch(settingsProvider.select((s) => s.reduceMotion));
 
     return Scaffold(
       body: shell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: (index) {
+      bottomNavigationBar: FloatingNavBar(
+        tabs: _tabs,
+        index: shell.currentIndex,
+        reduceMotion: reduceMotion,
+        indicators: {1: live ? Colors.redAccent : null, 2: sound ? const Color(0xFF2EC27E) : null},
+        onSelect: (index) {
           if (haptics) HapticFeedback.selectionClick();
           shell.goBranch(index, initialLocation: index == shell.currentIndex);
         },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: dot(const Icon(Icons.translate_outlined), live, Colors.redAccent),
-            selectedIcon: dot(const Icon(Icons.translate_rounded), live, Colors.redAccent),
-            label: 'Live',
-            tooltip: 'Live speech captions and translation',
-          ),
-          NavigationDestination(
-            icon: dot(const Icon(Icons.hearing_outlined), sound, Colors.green),
-            selectedIcon: dot(const Icon(Icons.hearing_rounded), sound, Colors.green),
-            label: 'Sounds',
-            tooltip: 'Sound awareness alerts',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined),
-            selectedIcon: Icon(Icons.auto_stories_rounded),
-            label: 'Read',
-            tooltip: 'Reading assistant',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome_rounded),
-            label: 'AI',
-            tooltip: 'AI assistant',
-          ),
-        ],
       ),
     );
   }

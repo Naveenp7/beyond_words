@@ -171,10 +171,11 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
             ),
           ),
           SegmentedButton<int>(
+            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: 0, label: Text('Low'), icon: Icon(Icons.volume_mute_rounded)),
-              ButtonSegment(value: 1, label: Text('Balanced'), icon: Icon(Icons.volume_down_rounded)),
-              ButtonSegment(value: 2, label: Text('High'), icon: Icon(Icons.volume_up_rounded)),
+              ButtonSegment(value: 0, label: Text('Low')),
+              ButtonSegment(value: 1, label: Text('Balanced')),
+              ButtonSegment(value: 2, label: Text('High')),
             ],
             selected: {settings.soundSensitivity},
             onSelectionChanged: (s) =>

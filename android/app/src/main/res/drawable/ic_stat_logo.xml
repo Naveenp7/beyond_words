@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome Beyond Words mark for the status bar and smartwatch notifications. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="620"
+    android:viewportHeight="620">
+    <group android:translateX="-202" android:translateY="-217">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M382,262H642A150,150 0,0 1,792,412V552A150,150 0,0 1,642,702H452L338,792Q306,816 310,776L318,694A150,150 0,0 1,232,552V412A150,150 0,0 1,382,262ZM354,432A24,24 0,0 1,378,456V508A24,24 0,0 1,354,532A24,24 0,0 1,330,508V456A24,24 0,0 1,354,432ZM434,382A24,24 0,0 1,458,406V558A24,24 0,0 1,434,582A24,24 0,0 1,410,558V406A24,24 0,0 1,434,382ZM514,332A24,24 0,0 1,538,356V608A24,24 0,0 1,514,632A24,24 0,0 1,490,608V356A24,24 0,0 1,514,332ZM594,382A24,24 0,0 1,618,406V558A24,24 0,0 1,594,582A24,24 0,0 1,570,558V406A24,24 0,0 1,594,382ZM674,432A24,24 0,0 1,698,456V508A24,24 0,0 1,674,532A24,24 0,0 1,650,508V456A24,24 0,0 1,674,432Z" />
+    </group>
+</vector>

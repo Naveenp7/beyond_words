@@ -66,6 +66,7 @@ dev_dependencies:
   envied_generator: ^1.1.1
   custom_lint: ^0.7.5
   riverpod_lint: ^2.6.5
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -86,3 +87,12 @@ flutter:
         - asset: assets/fonts/OpenDyslexic-BoldItalic.otf
           weight: 700
           style: italic
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/branding/logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "assets/branding/background.png"
+  adaptive_icon_foreground: "assets/branding/foreground.png"
+  adaptive_icon_monochrome: "assets/branding/monochrome.png"
