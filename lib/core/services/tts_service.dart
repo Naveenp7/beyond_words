@@ -51,12 +51,7 @@ class TtsService {
   }
 
   /// Speaks [text] and completes when finished (or stopped).
-  Future<void> speak(
-    String text, {
-    String? langCode,
-    double rate = 1.0,
-    double pitch = 1.0,
-  }) async {
+  Future<void> speak(String text, {String? langCode, double rate = 1.0, double pitch = 1.0}) async {
     if (text.trim().isEmpty) return;
     await stop();
     final lang = langCode ?? AppLanguages.detect(text).code;
@@ -75,10 +70,7 @@ class TtsService {
       if (result != 1 && result != true) {
         _completion?.complete();
       }
-      await _completion?.future.timeout(
-        Duration(seconds: 10 + text.length ~/ 6),
-        onTimeout: () {},
-      );
+      await _completion?.future.timeout(Duration(seconds: 10 + text.length ~/ 6), onTimeout: () {});
     } catch (e, st) {
       log.e('TTS speak failed', error: e, stackTrace: st);
     } finally {

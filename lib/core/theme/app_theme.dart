@@ -30,10 +30,21 @@ class AppTheme {
 
   static ColorScheme schemeFor(AppThemeMode mode, int accent) {
     final seed = AppColorSchemes.accentColor(accent);
+    final mono = AppColorSchemes.isMono(accent);
     return switch (mode) {
-      AppThemeMode.light || AppThemeMode.system => AppColorSchemes.light(seed),
-      AppThemeMode.dark => AppColorSchemes.dark(seed),
-      AppThemeMode.amoled => AppColorSchemes.amoled(seed),
+      AppThemeMode.light ||
+      AppThemeMode.system => mono ? AppColorSchemes.monoLight : AppColorSchemes.light(seed),
+      AppThemeMode.dark => mono ? AppColorSchemes.monoDark : AppColorSchemes.dark(seed),
+      AppThemeMode.amoled =>
+        mono
+            ? AppColorSchemes.monoDark.copyWith(
+              surface: Colors.black,
+              surfaceContainerLow: const Color(0xFF0A0A0A),
+              surfaceContainer: const Color(0xFF111111),
+              surfaceContainerHigh: const Color(0xFF181818),
+              surfaceContainerHighest: const Color(0xFF222222),
+            )
+            : AppColorSchemes.amoled(seed),
       AppThemeMode.sepia => AppColorSchemes.sepia(seed),
       AppThemeMode.highContrast => AppColorSchemes.highContrast,
     };
@@ -53,9 +64,8 @@ class AppTheme {
     );
     final radius = BorderRadius.circular(UIConstants.radiusLg);
     final borderSide = BorderSide(
-      color: isHighContrast
-          ? colorScheme.outline
-          : colorScheme.outlineVariant.withValues(alpha: 0.6),
+      color:
+          isHighContrast ? colorScheme.outline : colorScheme.outlineVariant.withValues(alpha: 0.6),
       width: isHighContrast ? 1.5 : 1,
     );
 
@@ -123,9 +133,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(UIConstants.minTouchTarget, 44),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(UIConstants.radiusSm),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(UIConstants.radiusSm)),
           textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
@@ -148,18 +156,19 @@ class AppTheme {
         iconTheme: WidgetStateProperty.resolveWith(
           (s) => IconThemeData(
             size: 24,
-            color: s.contains(WidgetState.selected)
-                ? colorScheme.onPrimaryContainer
-                : colorScheme.onSurfaceVariant,
+            color:
+                s.contains(WidgetState.selected)
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
           ),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (s) => textTheme.labelMedium?.copyWith(
-            fontWeight:
-                s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-            color: s.contains(WidgetState.selected)
-                ? colorScheme.onSurface
-                : colorScheme.onSurfaceVariant,
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+            color:
+                s.contains(WidgetState.selected)
+                    ? colorScheme.onSurface
+                    : colorScheme.onSurfaceVariant,
           ),
         ),
       ),
@@ -184,9 +193,7 @@ class AppTheme {
       ),
 
       chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(UIConstants.radiusFull),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(UIConstants.radiusFull)),
         side: borderSide,
         labelStyle: textTheme.labelLarge,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -194,25 +201,16 @@ class AppTheme {
 
       listTileTheme: ListTileThemeData(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(UIConstants.radiusMd),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(UIConstants.radiusMd)),
         iconColor: colorScheme.onSurfaceVariant,
-        titleTextStyle: textTheme.bodyLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-          fontSize: 16,
-        ),
-        subtitleTextStyle: textTheme.bodySmall?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-        ),
+        titleTextStyle: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, fontSize: 16),
+        subtitleTextStyle: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
       ),
 
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(UIConstants.radiusMd),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(UIConstants.radiusMd)),
       ),
 
       bottomSheetTheme: BottomSheetThemeData(
@@ -220,9 +218,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(UIConstants.radiusXl + 4),
-          ),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(UIConstants.radiusXl + 4)),
         ),
       ),
 
@@ -242,9 +238,8 @@ class AppTheme {
 
       switchTheme: SwitchThemeData(
         thumbIcon: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected)
-              ? const Icon(Icons.check_rounded, size: 16)
-              : null,
+          (s) =>
+              s.contains(WidgetState.selected) ? const Icon(Icons.check_rounded, size: 16) : null,
         ),
       ),
 
@@ -255,10 +250,7 @@ class AppTheme {
       ),
 
       segmentedButtonTheme: SegmentedButtonThemeData(
-        style: SegmentedButton.styleFrom(
-          side: borderSide,
-          textStyle: textTheme.labelLarge,
-        ),
+        style: SegmentedButton.styleFrom(side: borderSide, textStyle: textTheme.labelLarge),
       ),
 
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -267,9 +259,7 @@ class AppTheme {
       ),
 
       pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-        },
+        builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
       ),
     );
   }

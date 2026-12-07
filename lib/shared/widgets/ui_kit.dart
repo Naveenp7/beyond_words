@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/languages.dart';
+import '../../core/theme/app_colors.dart';
 
 /// Rounded surface card used across the app.
 class SurfaceCard extends StatelessWidget {
@@ -30,9 +31,7 @@ class SurfaceCard extends StatelessWidget {
       color: color ?? cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
-        side: BorderSide(
-          color: borderColor ?? cs.outlineVariant.withValues(alpha: 0.45),
-        ),
+        side: BorderSide(color: borderColor ?? cs.outlineVariant.withValues(alpha: 0.45)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -64,6 +63,9 @@ class IconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = AppColors.feature(context, this.color);
+    final onFilled =
+        AppColors.isMono(context) ? Theme.of(context).colorScheme.surface : Colors.white;
     return Container(
       width: size,
       height: size,
@@ -74,9 +76,7 @@ class IconBadge extends StatelessWidget {
       child: Icon(
         icon,
         size: iconSize ?? size * 0.52,
-        color: filled
-            ? Colors.white
-            : (dark ? Color.lerp(color, Colors.white, 0.3) : color),
+        color: filled ? onFilled : (dark ? Color.lerp(color, Colors.white, 0.3) : color),
       ),
     );
   }
@@ -141,10 +141,7 @@ class StatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (pulsing)
-            _PulseDot(color: fg)
-          else if (icon != null)
-            Icon(icon, size: 14, color: fg),
+          if (pulsing) _PulseDot(color: fg) else if (icon != null) Icon(icon, size: 14, color: fg),
           const SizedBox(width: 6),
           Text(
             label,
@@ -196,13 +193,7 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
 
 /// Friendly empty-state block.
 class EmptyHint extends StatelessWidget {
-  const EmptyHint({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.message,
-    this.action,
-  });
+  const EmptyHint({super.key, required this.icon, required this.title, this.message, this.action});
 
   final IconData icon;
   final String title;
@@ -270,51 +261,54 @@ Future<String?> showLanguagePicker(
         expand: false,
         initialChildSize: 0.65,
         maxChildSize: 0.9,
-        builder: (ctx, controller) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Row(
-                children: [
-                  Text(
-                    title,
-                    style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                controller: controller,
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                itemCount: AppLanguages.all.length,
-                itemBuilder: (ctx, i) {
-                  final lang = AppLanguages.all[i];
-                  final isSel = lang.code == selected;
-                  return ListTile(
-                    selected: isSel,
-                    selectedTileColor: t.colorScheme.primaryContainer.withValues(alpha: 0.5),
-                    leading: CircleAvatar(
-                      backgroundColor: isSel
-                          ? t.colorScheme.primary
-                          : t.colorScheme.surfaceContainerHighest,
-                      foregroundColor:
-                          isSel ? t.colorScheme.onPrimary : t.colorScheme.onSurface,
-                      child: Text(
-                        lang.code.toUpperCase(),
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+        builder:
+            (ctx, controller) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Row(
+                    children: [
+                      Text(
+                        title,
+                        style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                    ),
-                    title: Text(lang.name),
-                    subtitle: lang.name == lang.nativeName ? null : Text(lang.nativeName),
-                    trailing: isSel ? Icon(Icons.check_circle_rounded, color: t.colorScheme.primary) : null,
-                    onTap: () => Navigator.pop(ctx, lang.code),
-                  );
-                },
-              ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    controller: controller,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                    itemCount: AppLanguages.all.length,
+                    itemBuilder: (ctx, i) {
+                      final lang = AppLanguages.all[i];
+                      final isSel = lang.code == selected;
+                      return ListTile(
+                        selected: isSel,
+                        selectedTileColor: t.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                        leading: CircleAvatar(
+                          backgroundColor:
+                              isSel ? t.colorScheme.primary : t.colorScheme.surfaceContainerHighest,
+                          foregroundColor:
+                              isSel ? t.colorScheme.onPrimary : t.colorScheme.onSurface,
+                          child: Text(
+                            lang.code.toUpperCase(),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                        ),
+                        title: Text(lang.name),
+                        subtitle: lang.name == lang.nativeName ? null : Text(lang.nativeName),
+                        trailing:
+                            isSel
+                                ? Icon(Icons.check_circle_rounded, color: t.colorScheme.primary)
+                                : null,
+                        onTap: () => Navigator.pop(ctx, lang.code),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
       );
     },
   );

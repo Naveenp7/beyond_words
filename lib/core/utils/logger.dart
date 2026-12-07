@@ -19,10 +19,7 @@ import 'package:logger/logger.dart';
 /// - Level filtering
 /// - No `print()` statements
 final Logger log = Logger(
-  printer: PrettyPrinter(
-    lineLength: 80,
-    dateTimeFormat: DateTimeFormat.onlyTimeAndSinceStart,
-  ),
+  printer: PrettyPrinter(lineLength: 80, dateTimeFormat: DateTimeFormat.onlyTimeAndSinceStart),
 );
 
 /// Production logger with minimal output.

@@ -84,15 +84,28 @@ class AppColors {
 
   // ── Theme-aware helpers ──
 
+  /// True when the black-and-white (Monochrome) accent is active.
+  static bool isMono(BuildContext context) {
+    final p = Theme.of(context).colorScheme.primary;
+    return (p.r - p.g).abs() < 0.02 && (p.g - p.b).abs() < 0.02;
+  }
+
+  /// A feature's identity colour, or plain ink under Monochrome. Urgent red is
+  /// always kept because it carries meaning.
+  static Color feature(BuildContext context, Color base) =>
+      isMono(context) && base != critical ? Theme.of(context).colorScheme.onSurface : base;
+
   /// Soft container background for a module colour that works in both
   /// light and dark themes (replaces the fixed *Light colours on surfaces).
   static Color container(BuildContext context, Color base) {
+    base = feature(context, base);
     final dark = Theme.of(context).brightness == Brightness.dark;
     return base.withValues(alpha: dark ? 0.18 : 0.12);
   }
 
   /// Foreground colour for a module colour that keeps contrast in dark mode.
   static Color onContainer(BuildContext context, Color base) {
+    base = feature(context, base);
     final dark = Theme.of(context).brightness == Brightness.dark;
     if (!dark) return Color.lerp(base, Colors.black, 0.15)!;
     return Color.lerp(base, Colors.white, 0.35)!;

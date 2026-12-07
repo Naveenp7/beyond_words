@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../settings/providers/settings_providers.dart';
 import '../engine/sound_categories.dart';
 import '../services/sound_monitor.dart';
@@ -59,12 +60,9 @@ class _SoundAlertOverlayState extends ConsumerState<SoundAlertOverlay>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<SoundEvent?>(
-      soundMonitorProvider.select((s) => s.lastAlert),
-      (prev, next) {
-        if (next != null && next != prev) _onAlert(next);
-      },
-    );
+    ref.listen<SoundEvent?>(soundMonitorProvider.select((s) => s.lastAlert), (prev, next) {
+      if (next != null && next != prev) _onAlert(next);
+    });
 
     final banner = _banner;
     final critical = _critical;
@@ -77,66 +75,72 @@ class _SoundAlertOverlayState extends ConsumerState<SoundAlertOverlay>
           left: 12,
           right: 12,
           top: banner == null ? -160 : MediaQuery.of(context).padding.top + 8,
-          child: banner == null
-              ? const SizedBox.shrink()
-              : _AlertBanner(
-                  event: banner,
-                  onClose: () => setState(() => _banner = null),
-                ),
+          child:
+              banner == null
+                  ? const SizedBox.shrink()
+                  : _AlertBanner(event: banner, onClose: () => setState(() => _banner = null)),
         ),
         if (critical != null)
           Positioned.fill(
             child: AnimatedBuilder(
               animation: _flash,
-              builder: (context, _) => Material(
-                color: Color.lerp(
-                  const Color(0xFFB71C1C),
-                  const Color(0xFFFF1744),
-                  _flash.value,
-                ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(critical.category.emoji, style: const TextStyle(fontSize: 96)),
-                        const SizedBox(height: 16),
-                        Text(
-                          critical.category.name.toUpperCase(),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 34,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Detected nearby at ${_hhmm(critical.time)}.\nCheck your surroundings now.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.4),
-                        ),
-                        const SizedBox(height: 48),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 64,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: const Color(0xFFB71C1C),
-                              textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              builder:
+                  (context, _) => Material(
+                    color: Color.lerp(
+                      const Color(0xFFB71C1C),
+                      const Color(0xFFFF1744),
+                      _flash.value,
+                    ),
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(critical.category.emoji, style: const TextStyle(fontSize: 96)),
+                            const SizedBox(height: 16),
+                            Text(
+                              critical.category.name.toUpperCase(),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                              ),
                             ),
-                            onPressed: _dismissCritical,
-                            child: const Text("I'M AWARE — DISMISS"),
-                          ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Detected nearby at ${_hhmm(critical.time)}.\nCheck your surroundings now.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 48),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 64,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: const Color(0xFFB71C1C),
+                                  textStyle: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                onPressed: _dismissCritical,
+                                child: const Text("I'M AWARE — DISMISS"),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
             ),
           ),
       ],
@@ -155,7 +159,11 @@ class _AlertBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final high = event.category.priority == SoundPriority.high;
-    final color = high ? const Color(0xFFEF6C00) : const Color(0xFF3949AB);
+    final mono = AppColors.isMono(context);
+    final cs = Theme.of(context).colorScheme;
+    final color =
+        mono ? cs.inverseSurface : (high ? const Color(0xFFEF6C00) : const Color(0xFF3949AB));
+    final fg = mono ? cs.onInverseSurface : Colors.white;
     return Material(
       elevation: 8,
       color: color,
@@ -173,23 +181,16 @@ class _AlertBanner extends StatelessWidget {
                 children: [
                   Text(
                     event.category.name,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: TextStyle(color: fg, fontSize: 18, fontWeight: FontWeight.w800),
                   ),
                   Text(
                     'Heard nearby · ${_hhmm(event.time)}',
-                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 13),
                   ),
                 ],
               ),
             ),
-            IconButton(
-              onPressed: onClose,
-              icon: const Icon(Icons.close_rounded, color: Colors.white),
-            ),
+            IconButton(onPressed: onClose, icon: Icon(Icons.close_rounded, color: fg)),
           ],
         ),
       ),

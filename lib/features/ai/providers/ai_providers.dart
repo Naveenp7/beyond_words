@@ -31,17 +31,15 @@ class ChatState {
     bool? isStreaming,
     String? error,
     bool clearError = false,
-  }) =>
-      ChatState(
-        conversationId: conversationId ?? this.conversationId,
-        streamingText: clearStreaming ? null : (streamingText ?? this.streamingText),
-        isStreaming: isStreaming ?? this.isStreaming,
-        error: clearError ? null : (error ?? this.error),
-      );
+  }) => ChatState(
+    conversationId: conversationId ?? this.conversationId,
+    streamingText: clearStreaming ? null : (streamingText ?? this.streamingText),
+    isStreaming: isStreaming ?? this.isStreaming,
+    error: clearError ? null : (error ?? this.error),
+  );
 }
 
-final chatControllerProvider =
-    NotifierProvider<ChatController, ChatState>(ChatController.new);
+final chatControllerProvider = NotifierProvider<ChatController, ChatState>(ChatController.new);
 
 /// Messages of the active conversation.
 final activeChatMessagesProvider = StreamProvider<List<ChatMessage>>((ref) {
@@ -110,34 +108,37 @@ class ChatController extends Notifier<ChatState> {
     final convo = state.conversationId;
     final all = await _db.getConversationMessages(convo);
     // Keep the request small: the last 20 turns are plenty of context.
-    final history = all
-        .skip(all.length > 20 ? all.length - 20 : 0)
-        .map((m) => AiMessage(m.role == 'assistant' ? 'assistant' : 'user', m.content))
-        .toList();
+    final history =
+        all
+            .skip(all.length > 20 ? all.length - 20 : 0)
+            .map((m) => AiMessage(m.role == 'assistant' ? 'assistant' : 'user', m.content))
+            .toList();
 
     state = state.copyWith(isStreaming: true, streamingText: '', clearError: true);
     final buffer = StringBuffer();
     final completer = Completer<void>();
 
-    _sub = ai.streamChat(history).listen(
-      (chunk) {
-        buffer.write(chunk);
-        if (state.conversationId == convo) {
-          state = state.copyWith(streamingText: buffer.toString());
-        }
-      },
-      onError: (Object e) {
-        log.w('Chat stream error: $e');
-        final msg = e is AiException ? e.message : 'Something went wrong: $e';
-        _finish(convo, buffer.toString(), error: msg);
-        if (!completer.isCompleted) completer.complete();
-      },
-      onDone: () {
-        _finish(convo, buffer.toString());
-        if (!completer.isCompleted) completer.complete();
-      },
-      cancelOnError: true,
-    );
+    _sub = ai
+        .streamChat(history)
+        .listen(
+          (chunk) {
+            buffer.write(chunk);
+            if (state.conversationId == convo) {
+              state = state.copyWith(streamingText: buffer.toString());
+            }
+          },
+          onError: (Object e) {
+            log.w('Chat stream error: $e');
+            final msg = e is AiException ? e.message : 'Something went wrong: $e';
+            _finish(convo, buffer.toString(), error: msg);
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            _finish(convo, buffer.toString());
+            if (!completer.isCompleted) completer.complete();
+          },
+          cancelOnError: true,
+        );
     await completer.future;
   }
 

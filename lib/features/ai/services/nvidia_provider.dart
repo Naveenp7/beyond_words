@@ -10,8 +10,7 @@ import 'ai_provider.dart';
 
 /// NVIDIA NIM (build.nvidia.com) — OpenAI-compatible API.
 class NvidiaProvider extends AIProvider {
-  NvidiaProvider({required this.apiKey, http.Client? client})
-      : _client = client ?? http.Client();
+  NvidiaProvider({required this.apiKey, http.Client? client}) : _client = client ?? http.Client();
 
   final String apiKey;
   final http.Client _client;
@@ -36,10 +35,10 @@ class NvidiaProvider extends AIProvider {
   bool get isConfigured => apiKey.trim().isNotEmpty;
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $apiKey',
-        'Content-Type': 'application/json',
-        'Accept': 'text/event-stream',
-      };
+    'Authorization': 'Bearer $apiKey',
+    'Content-Type': 'application/json',
+    'Accept': 'text/event-stream',
+  };
 
   @override
   Stream<String> streamChat({
@@ -49,8 +48,7 @@ class NvidiaProvider extends AIProvider {
     int maxTokens = 1024,
   }) async* {
     if (!isConfigured) {
-      throw AiException('NVIDIA API key is missing. Add it in Settings → AI.',
-          retryable: false);
+      throw AiException('NVIDIA API key is missing. Add it in Settings → AI.', retryable: false);
     }
     final payloadMessages = [
       if (system != null) {'role': 'system', 'content': system},
@@ -61,24 +59,27 @@ class NvidiaProvider extends AIProvider {
     for (final model in chatModels) {
       var emitted = false;
       try {
-        final req = http.Request('POST', Uri.parse('$baseUrl/chat/completions'))
-          ..headers.addAll(_headers)
-          ..body = jsonEncode({
-            'model': model,
-            'messages': payloadMessages,
-            'temperature': temperature,
-            'max_tokens': maxTokens,
-            'stream': true,
-            'chat_template_kwargs': {'enable_thinking': false},
-          });
+        final req =
+            http.Request('POST', Uri.parse('$baseUrl/chat/completions'))
+              ..headers.addAll(_headers)
+              ..body = jsonEncode({
+                'model': model,
+                'messages': payloadMessages,
+                'temperature': temperature,
+                'max_tokens': maxTokens,
+                'stream': true,
+                'chat_template_kwargs': {'enable_thinking': false},
+              });
         final resp = await _client.send(req).timeout(const Duration(seconds: 20));
         if (resp.statusCode != 200) {
           final body = await resp.stream.bytesToString();
           lastError = 'HTTP ${resp.statusCode}';
           log.w('NVIDIA $model failed: ${resp.statusCode} $body');
           if (resp.statusCode == 401 || resp.statusCode == 403) {
-            throw AiException('NVIDIA rejected the API key. Check Settings → AI.',
-                retryable: false);
+            throw AiException(
+              'NVIDIA rejected the API key. Check Settings → AI.',
+              retryable: false,
+            );
           }
           continue;
         }
@@ -93,8 +94,7 @@ class NvidiaProvider extends AIProvider {
             final json = jsonDecode(data) as Map<String, dynamic>;
             final choices = json['choices'] as List<dynamic>?;
             if (choices == null || choices.isEmpty) continue;
-            final delta = (choices.first as Map<String, dynamic>)['delta']
-                as Map<String, dynamic>?;
+            final delta = (choices.first as Map<String, dynamic>)['delta'] as Map<String, dynamic>?;
             final content = delta?['content'];
             if (content is String && content.isNotEmpty) {
               emitted = true;
@@ -156,8 +156,9 @@ class NvidiaProvider extends AIProvider {
             .timeout(const Duration(seconds: 60));
         if (resp.statusCode == 200) {
           final json = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-          final msg = ((json['choices'] as List<dynamic>).first
-              as Map<String, dynamic>)['message'] as Map<String, dynamic>;
+          final msg =
+              ((json['choices'] as List<dynamic>).first as Map<String, dynamic>)['message']
+                  as Map<String, dynamic>;
           final text = (msg['content'] as String?)?.trim() ?? '';
           if (text.isNotEmpty) return Result.success(text);
         }

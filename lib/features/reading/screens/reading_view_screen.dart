@@ -138,8 +138,10 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
   void _scrollToCurrent() {
     if (!_scroll.hasClients || _current < 0 || _text.isEmpty) return;
     final frac = _sentences[_current].start / _text.length;
-    final target = (_scroll.position.maxScrollExtent * frac - 80)
-        .clamp(0.0, _scroll.position.maxScrollExtent);
+    final target = (_scroll.position.maxScrollExtent * frac - 80).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
     _scroll.animateTo(target, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
   }
 
@@ -156,21 +158,22 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => _AiResultSheet(
-        title: title,
-        future: fn(ai),
-        onOpenAsDocument: (text) {
-          Navigator.pop(ctx);
-          setState(() {
-            _setText(text);
-            _current = -1;
-            for (final r in _recognizers) {
-              r.dispose();
-            }
-            _recognizers.clear();
-          });
-        },
-      ),
+      builder:
+          (ctx) => _AiResultSheet(
+            title: title,
+            future: fn(ai),
+            onOpenAsDocument: (text) {
+              Navigator.pop(ctx);
+              setState(() {
+                _setText(text);
+                _current = -1;
+                for (final r in _recognizers) {
+                  r.dispose();
+                }
+                _recognizers.clear();
+              });
+            },
+          ),
     );
   }
 
@@ -185,26 +188,27 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
     final edited = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Edit text', style: Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            TextField(controller: controller, minLines: 8, maxLines: 16),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(ctx, controller.text),
-                child: const Text('Save'),
-              ),
+      builder:
+          (ctx) => Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Edit text', style: Theme.of(ctx).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                TextField(controller: controller, minLines: 8, maxLines: 16),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx, controller.text),
+                    child: const Text('Save'),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
     );
     if (edited == null || edited.trim().isEmpty || !mounted) return;
     await _pause();
@@ -230,44 +234,49 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
     for (var i = 0; i < _sentences.length; i++) {
       final s = _sentences[i];
       if (s.start > cursor) spans.add(TextSpan(text: _text.substring(cursor, s.start)));
-      final rec = TapGestureRecognizer()
-        ..onTap = () {
-          HapticFeedback.selectionClick();
-          if (_playing) {
-            ref.read(ttsServiceProvider).stop();
-            _play(from: i);
-          } else {
-            setState(() => _current = i);
-          }
-        };
+      final rec =
+          TapGestureRecognizer()
+            ..onTap = () {
+              HapticFeedback.selectionClick();
+              if (_playing) {
+                ref.read(ttsServiceProvider).stop();
+                _play(from: i);
+              } else {
+                setState(() => _current = i);
+              }
+            };
       _recognizers.add(rec);
       final isCurrent = i == _current;
       final bg = isCurrent ? highlight : null;
 
       if (isCurrent && _wordStart >= s.start && _wordEnd <= s.end && _wordEnd > _wordStart) {
-        spans.add(TextSpan(
-          recognizer: rec,
-          style: TextStyle(backgroundColor: bg),
-          children: [
-            ..._words(_text.substring(s.start, _wordStart), p.bionicReading),
-            TextSpan(
-              text: _text.substring(_wordStart, _wordEnd),
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                decoration: TextDecoration.underline,
-                decorationThickness: 2.5,
-                decorationColor: wordColor,
+        spans.add(
+          TextSpan(
+            recognizer: rec,
+            style: TextStyle(backgroundColor: bg),
+            children: [
+              ..._words(_text.substring(s.start, _wordStart), p.bionicReading),
+              TextSpan(
+                text: _text.substring(_wordStart, _wordEnd),
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  decoration: TextDecoration.underline,
+                  decorationThickness: 2.5,
+                  decorationColor: wordColor,
+                ),
               ),
-            ),
-            ..._words(_text.substring(_wordEnd, s.end), p.bionicReading),
-          ],
-        ));
+              ..._words(_text.substring(_wordEnd, s.end), p.bionicReading),
+            ],
+          ),
+        );
       } else {
-        spans.add(TextSpan(
-          recognizer: rec,
-          style: TextStyle(backgroundColor: bg),
-          children: _words(_text.substring(s.start, s.end), p.bionicReading),
-        ));
+        spans.add(
+          TextSpan(
+            recognizer: rec,
+            style: TextStyle(backgroundColor: bg),
+            children: _words(_text.substring(s.start, s.end), p.bionicReading),
+          ),
+        );
       }
       cursor = s.end;
     }
@@ -287,7 +296,9 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
       }
       final chars = w.characters.toList();
       final n = (chars.length / 2).ceil();
-      out.add(TextSpan(text: chars.take(n).join(), style: const TextStyle(fontWeight: FontWeight.w800)));
+      out.add(
+        TextSpan(text: chars.take(n).join(), style: const TextStyle(fontWeight: FontWeight.w800)),
+      );
       out.add(TextSpan(text: chars.skip(n).join()));
     }
     return out;
@@ -299,9 +310,10 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
     final rt = p.readingTheme;
     final isDark = rt == ReadingTheme.dark;
     final accent = Theme.of(context).colorScheme.primary;
-    final highlight = isDark
-        ? const Color(0xFFFFD54F).withValues(alpha: 0.28)
-        : const Color(0xFFFFEB3B).withValues(alpha: 0.45);
+    final highlight =
+        isDark
+            ? const Color(0xFFFFD54F).withValues(alpha: 0.28)
+            : const Color(0xFFFFEB3B).withValues(alpha: 0.45);
 
     final style = TextStyle(
       fontFamily: p.fontFamily ?? Theme.of(context).textTheme.bodyLarge?.fontFamily,
@@ -316,13 +328,10 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
       data: Theme.of(context).copyWith(
         scaffoldBackgroundColor: rt.background,
         appBarTheme: Theme.of(context).appBarTheme.copyWith(
-              backgroundColor: rt.background,
-              foregroundColor: rt.text,
-              titleTextStyle: Theme.of(context)
-                  .appBarTheme
-                  .titleTextStyle
-                  ?.copyWith(color: rt.text),
-            ),
+          backgroundColor: rt.background,
+          foregroundColor: rt.text,
+          titleTextStyle: Theme.of(context).appBarTheme.titleTextStyle?.copyWith(color: rt.text),
+        ),
         iconTheme: IconThemeData(color: rt.text),
       ),
       child: Scaffold(
@@ -343,20 +352,22 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
                   case 'edit':
                     _edit();
                   case 'lang':
-                    showLanguagePicker(context, selected: _lang, title: 'Reading language')
-                        .then((c) {
+                    showLanguagePicker(context, selected: _lang, title: 'Reading language').then((
+                      c,
+                    ) {
                       if (c != null) setState(() => _lang = c);
                     });
                 }
               },
-              itemBuilder: (_) => [
-                const PopupMenuItem(value: 'copy', child: Text('Copy text')),
-                const PopupMenuItem(value: 'edit', child: Text('Edit text')),
-                PopupMenuItem(
-                  value: 'lang',
-                  child: Text('Voice language: ${AppLanguages.nameOf(_lang)}'),
-                ),
-              ],
+              itemBuilder:
+                  (_) => [
+                    const PopupMenuItem(value: 'copy', child: Text('Copy text')),
+                    const PopupMenuItem(value: 'edit', child: Text('Edit text')),
+                    PopupMenuItem(
+                      value: 'lang',
+                      child: Text('Voice language: ${AppLanguages.nameOf(_lang)}'),
+                    ),
+                  ],
             ),
           ],
         ),
@@ -365,7 +376,7 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
             Positioned.fill(
               child: SingleChildScrollView(
                 controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(22, 8, 22, 220),
+                padding: EdgeInsets.fromLTRB(22, 8, 22, 220 + MediaQuery.paddingOf(context).bottom),
                 child: SelectionArea(
                   child: Text.rich(
                     TextSpan(style: style, children: _buildSpans(p, highlight, accent)),
@@ -404,9 +415,8 @@ class _ReadingViewScreenState extends ConsumerState<ReadingViewScreen> {
                 top: false,
                 child: _PlayerPanel(
                   playing: _playing,
-                  progress: _sentences.isEmpty || _current < 0
-                      ? 0
-                      : (_current + 1) / _sentences.length,
+                  progress:
+                      _sentences.isEmpty || _current < 0 ? 0 : (_current + 1) / _sentences.length,
                   speed: p.readingSpeed,
                   language: AppLanguages.byCode(_lang).name,
                   onPlay: () => _playing ? _pause() : _play(),
@@ -474,13 +484,9 @@ class _PlayerPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     Widget tool(IconData i, String l, VoidCallback f) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ActionChip(
-            avatar: Icon(i, size: 18),
-            label: Text(l),
-            onPressed: f,
-          ),
-        );
+      padding: const EdgeInsets.only(right: 8),
+      child: ActionChip(avatar: Icon(i, size: 18), label: Text(l), onPressed: f),
+    );
     return Material(
       elevation: 6,
       shadowColor: Colors.black26,
@@ -562,99 +568,137 @@ class _StyleSheet extends ConsumerWidget {
     final n = ref.read(readingPreferencesProvider.notifier);
     final t = Theme.of(context);
 
-    Widget slider(String label, double v, double min, double max, int div, ValueChanged<double> f,
-            String Function(double) fmt) =>
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    Widget slider(
+      String label,
+      double v,
+      double min,
+      double max,
+      int div,
+      ValueChanged<double> f,
+      String Function(double) fmt,
+    ) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Text(label, style: t.textTheme.labelLarge),
-                const Spacer(),
-                Text(fmt(v), style: t.textTheme.labelMedium),
-              ],
-            ),
-            Slider(value: v.clamp(min, max), min: min, max: max, divisions: div, onChanged: f),
+            Text(label, style: t.textTheme.labelLarge),
+            const Spacer(),
+            Text(fmt(v), style: t.textTheme.labelMedium),
           ],
-        );
+        ),
+        Slider(value: v.clamp(min, max), min: min, max: max, divisions: div, onChanged: f),
+      ],
+    );
 
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.7,
       maxChildSize: 0.92,
-      builder: (ctx, scroll) => ListView(
-        controller: scroll,
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-        children: [
-          Text('Reading style', style: t.textTheme.titleLarge),
-          const SizedBox(height: 16),
-          Text('Page colour', style: t.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: ReadingTheme.values.map((rt) {
-              final sel = rt == p.readingTheme;
-              return GestureDetector(
-                onTap: () => n.setTheme(rt),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: rt.background,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: sel ? t.colorScheme.primary : t.colorScheme.outlineVariant,
-                          width: sel ? 3 : 1,
+      builder:
+          (ctx, scroll) => ListView(
+            controller: scroll,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+            children: [
+              Text('Reading style', style: t.textTheme.titleLarge),
+              const SizedBox(height: 16),
+              Text('Page colour', style: t.textTheme.labelLarge),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children:
+                    ReadingTheme.values.map((rt) {
+                      final sel = rt == p.readingTheme;
+                      return GestureDetector(
+                        onTap: () => n.setTheme(rt),
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: rt.background,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: sel ? t.colorScheme.primary : t.colorScheme.outlineVariant,
+                                  width: sel ? 3 : 1,
+                                ),
+                              ),
+                              child: Text(
+                                'Aa',
+                                style: TextStyle(color: rt.text, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(rt.label, style: t.textTheme.labelSmall),
+                          ],
                         ),
-                      ),
-                      child: Text('Aa',
-                          style: TextStyle(color: rt.text, fontWeight: FontWeight.w700)),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(rt.label, style: t.textTheme.labelSmall),
-                  ],
-                ),
-              );
-            }).toList(),
+                      );
+                    }).toList(),
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Dyslexia-friendly font'),
+                subtitle: const Text('OpenDyslexic'),
+                value: p.useDyslexicFont,
+                onChanged: n.setDyslexicFont,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Bionic reading'),
+                subtitle: const Text('Bold word beginnings to guide your eyes'),
+                value: p.bionicReading,
+                onChanged: n.setBionic,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Focus ruler'),
+                subtitle: const Text('A draggable band that keeps your place'),
+                value: p.showReadingRuler,
+                onChanged: n.setRuler,
+              ),
+              slider('Text size', p.fontSize, 14, 40, 26, n.setFontSize, (v) => '${v.round()}'),
+              slider(
+                'Line spacing',
+                p.lineHeight,
+                1.2,
+                2.6,
+                14,
+                n.setLineHeight,
+                (v) => '${v.toStringAsFixed(1)}×',
+              ),
+              slider(
+                'Letter spacing',
+                p.letterSpacing,
+                0,
+                4,
+                16,
+                n.setLetterSpacing,
+                (v) => v.toStringAsFixed(1),
+              ),
+              slider(
+                'Word spacing',
+                p.wordSpacing,
+                0,
+                10,
+                20,
+                n.setWordSpacing,
+                (v) => v.toStringAsFixed(1),
+              ),
+              slider(
+                'Voice speed',
+                p.readingSpeed,
+                0.5,
+                2.0,
+                15,
+                n.setSpeed,
+                (v) => '${v.toStringAsFixed(2)}×',
+              ),
+              slider('Voice pitch', p.pitch, 0.6, 1.6, 10, n.setPitch, (v) => v.toStringAsFixed(1)),
+            ],
           ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Dyslexia-friendly font'),
-            subtitle: const Text('OpenDyslexic'),
-            value: p.useDyslexicFont,
-            onChanged: n.setDyslexicFont,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Bionic reading'),
-            subtitle: const Text('Bold word beginnings to guide your eyes'),
-            value: p.bionicReading,
-            onChanged: n.setBionic,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Focus ruler'),
-            subtitle: const Text('A draggable band that keeps your place'),
-            value: p.showReadingRuler,
-            onChanged: n.setRuler,
-          ),
-          slider('Text size', p.fontSize, 14, 40, 26, n.setFontSize, (v) => '${v.round()}'),
-          slider('Line spacing', p.lineHeight, 1.2, 2.6, 14, n.setLineHeight,
-              (v) => '${v.toStringAsFixed(1)}×'),
-          slider('Letter spacing', p.letterSpacing, 0, 4, 16, n.setLetterSpacing,
-              (v) => v.toStringAsFixed(1)),
-          slider('Word spacing', p.wordSpacing, 0, 10, 20, n.setWordSpacing,
-              (v) => v.toStringAsFixed(1)),
-          slider('Voice speed', p.readingSpeed, 0.5, 2.0, 15, n.setSpeed,
-              (v) => '${v.toStringAsFixed(2)}×'),
-          slider('Voice pitch', p.pitch, 0.6, 1.6, 10, n.setPitch, (v) => v.toStringAsFixed(1)),
-        ],
-      ),
     );
   }
 }
@@ -673,77 +717,81 @@ class _AiResultSheet extends ConsumerWidget {
       expand: false,
       initialChildSize: 0.75,
       maxChildSize: 0.95,
-      builder: (ctx, scroll) => FutureBuilder<Result<String>>(
-        future: future,
-        builder: (ctx, snap) {
-          if (!snap.hasData) {
-            return Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-                Text('Working on it…', style: t.textTheme.bodyLarge),
-              ],
-            );
-          }
-          return snap.data!.when(
-            success: (text) => ListView(
-              controller: scroll,
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-              children: [
-                Row(
+      builder:
+          (ctx, scroll) => FutureBuilder<Result<String>>(
+            future: future,
+            builder: (ctx, snap) {
+              if (!snap.hasData) {
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.auto_awesome_rounded, color: t.colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(title, style: t.textTheme.titleLarge)),
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 16),
+                    Text('Working on it…', style: t.textTheme.bodyLarge),
                   ],
-                ),
-                const SizedBox(height: 12),
-                MarkdownBody(
-                  data: text,
-                  selectable: true,
-                  styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
-                    p: t.textTheme.bodyLarge?.copyWith(fontSize: 18, height: 1.55),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.volume_up_rounded),
-                      label: const Text('Read aloud'),
-                      onPressed: () => ref
-                          .read(ttsServiceProvider)
-                          .speak(text.replaceAll(RegExp(r'[*_#`>]'), '')),
+                );
+              }
+              return snap.data!.when(
+                success:
+                    (text) => ListView(
+                      controller: scroll,
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.auto_awesome_rounded, color: t.colorScheme.primary),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(title, style: t.textTheme.titleLarge)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        MarkdownBody(
+                          data: text,
+                          selectable: true,
+                          styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
+                            p: t.textTheme.bodyLarge?.copyWith(fontSize: 18, height: 1.55),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              icon: const Icon(Icons.volume_up_rounded),
+                              label: const Text('Read aloud'),
+                              onPressed:
+                                  () => ref
+                                      .read(ttsServiceProvider)
+                                      .speak(text.replaceAll(RegExp(r'[*_#`>]'), '')),
+                            ),
+                            FilledButton.tonalIcon(
+                              icon: const Icon(Icons.copy_rounded),
+                              label: const Text('Copy'),
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(text: text));
+                                showAppSnack(ctx, 'Copied');
+                              },
+                            ),
+                            FilledButton.icon(
+                              icon: const Icon(Icons.chrome_reader_mode_rounded),
+                              label: const Text('Open in reader'),
+                              onPressed:
+                                  () => onOpenAsDocument(text.replaceAll(RegExp(r'[*_#`>]'), '')),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.copy_rounded),
-                      label: const Text('Copy'),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: text));
-                        showAppSnack(ctx, 'Copied');
-                      },
+                failure:
+                    (msg, _) => EmptyHint(
+                      icon: Icons.cloud_off_rounded,
+                      title: 'Could not finish',
+                      message: msg,
                     ),
-                    FilledButton.icon(
-                      icon: const Icon(Icons.chrome_reader_mode_rounded),
-                      label: const Text('Open in reader'),
-                      onPressed: () =>
-                          onOpenAsDocument(text.replaceAll(RegExp(r'[*_#`>]'), '')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            failure: (msg, _) => EmptyHint(
-              icon: Icons.cloud_off_rounded,
-              title: 'Could not finish',
-              message: msg,
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
     );
   }
 }

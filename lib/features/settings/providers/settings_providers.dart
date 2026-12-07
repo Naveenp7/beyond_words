@@ -149,8 +149,7 @@ class AppSettings {
       liveTranslation: liveTranslation ?? this.liveTranslation,
       speakTranslations: speakTranslations ?? this.speakTranslations,
       soundSensitivity: soundSensitivity ?? this.soundSensitivity,
-      soundDisabledCategories:
-          soundDisabledCategories ?? this.soundDisabledCategories,
+      soundDisabledCategories: soundDisabledCategories ?? this.soundDisabledCategories,
       soundVibrate: soundVibrate ?? this.soundVibrate,
       soundNotify: soundNotify ?? this.soundNotify,
       soundFlash: soundFlash ?? this.soundFlash,
@@ -183,15 +182,13 @@ class AppSettings {
       speechTarget: p.getString(SettingsKeys.speechTarget) ?? d.speechTarget,
       captionFontSize: p.getDouble(SettingsKeys.captionSize) ?? d.captionFontSize,
       keepScreenOn: p.getBool(SettingsKeys.keepScreenOn) ?? d.keepScreenOn,
-      autoSaveTranscripts:
-          p.getBool(SettingsKeys.autoSaveTranscripts) ?? d.autoSaveTranscripts,
+      autoSaveTranscripts: p.getBool(SettingsKeys.autoSaveTranscripts) ?? d.autoSaveTranscripts,
       liveTranslation: p.getBool(SettingsKeys.liveTranslation) ?? d.liveTranslation,
-      speakTranslations:
-          p.getBool(SettingsKeys.speakTranslations) ?? d.speakTranslations,
+      speakTranslations: p.getBool(SettingsKeys.speakTranslations) ?? d.speakTranslations,
       soundSensitivity: p.getInt(SettingsKeys.soundSensitivity) ?? d.soundSensitivity,
       soundDisabledCategories:
           p.getStringList(SettingsKeys.soundDisabledCategories)?.toSet() ??
-              d.soundDisabledCategories,
+          d.soundDisabledCategories,
       soundVibrate: p.getBool(SettingsKeys.soundVibrate) ?? d.soundVibrate,
       soundNotify: p.getBool(SettingsKeys.soundNotify) ?? d.soundNotify,
       soundFlash: p.getBool(SettingsKeys.soundFlash) ?? d.soundFlash,
@@ -202,8 +199,7 @@ class AppSettings {
       geminiKey: p.getString(SettingsKeys.geminiKey) ?? d.geminiKey,
       geminiModel: p.getString(SettingsKeys.geminiModel) ?? d.geminiModel,
       aiTemperature: p.getDouble(SettingsKeys.aiTemperature) ?? d.aiTemperature,
-      aiReplyLength:
-          enumOf(AiReplyLength.values, SettingsKeys.aiReplyLength, d.aiReplyLength),
+      aiReplyLength: enumOf(AiReplyLength.values, SettingsKeys.aiReplyLength, d.aiReplyLength),
     );
   }
 }
@@ -214,8 +210,7 @@ final sharedPrefsProvider = Provider<SharedPreferences>(
 );
 
 /// Application settings, persisted to SharedPreferences.
-final settingsProvider =
-    NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
 
 class SettingsNotifier extends Notifier<AppSettings> {
   SharedPreferences get _p => ref.read(sharedPrefsProvider);

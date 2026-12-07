@@ -36,8 +36,5 @@ class AppConstants {
   static const String prefOnboardingComplete = 'onboarding_complete';
 
   // ── Supported Languages ──
-  static const Map<String, String> supportedLanguages = {
-    'en': 'English',
-    'ml': 'Malayalam',
-  };
+  static const Map<String, String> supportedLanguages = {'en': 'English', 'ml': 'Malayalam'};
 }

@@ -24,10 +24,8 @@ class CaptionEntries extends Table {
   IntColumn get durationSeconds => integer().withDefault(const Constant(0))();
 
   /// Whether this entry has been favorited/bookmarked.
-  BoolColumn get isFavorite =>
-      boolean().withDefault(const Constant(false))();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
 
   /// When this caption was created.
-  DateTimeColumn get createdAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }

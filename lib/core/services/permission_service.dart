@@ -51,10 +51,7 @@ class PermissionService {
   /// then requests it from the system.
   ///
   /// Returns true if the permission was granted.
-  static Future<bool> requestWithExplanation(
-    BuildContext context,
-    Permission permission,
-  ) async {
+  static Future<bool> requestWithExplanation(BuildContext context, Permission permission) async {
     // Check if already granted.
     if (await permission.isGranted) {
       log.d('Permission ${permission.toString()} already granted');
@@ -66,9 +63,7 @@ class PermissionService {
     if (info != null && context.mounted) {
       final shouldRequest = await _showExplanationDialog(context, info);
       if (!shouldRequest) {
-        log.i(
-          'User declined permission explanation for ${permission.toString()}',
-        );
+        log.i('User declined permission explanation for ${permission.toString()}');
         return false;
       }
     }
@@ -85,64 +80,54 @@ class PermissionService {
   }
 
   /// Shows the pre-request explanation dialog.
-  static Future<bool> _showExplanationDialog(
-    BuildContext context,
-    PermissionInfo info,
-  ) async {
+  static Future<bool> _showExplanationDialog(BuildContext context, PermissionInfo info) async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        icon: Icon(info.icon, size: 48),
-        title: Text(info.title),
-        content: Text(
-          info.explanation,
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Not Now'),
+      builder:
+          (context) => AlertDialog(
+            icon: Icon(info.icon, size: 48),
+            title: Text(info.title),
+            content: Text(info.explanation, style: Theme.of(context).textTheme.bodyLarge),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Not Now'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Continue'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
     );
     return result ?? false;
   }
 
   /// Shows a dialog directing the user to app settings
   /// when a permission is permanently denied.
-  static Future<void> _showSettingsDialog(
-    BuildContext context,
-    PermissionInfo? info,
-  ) async {
+  static Future<void> _showSettingsDialog(BuildContext context, PermissionInfo? info) async {
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Permission Required'),
-        content: Text(
-          'This permission was denied. Please enable '
-          '"${info?.title ?? 'the permission'}" in your device settings '
-          'to use this feature.',
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Permission Required'),
+            content: Text(
+              'This permission was denied. Please enable '
+              '"${info?.title ?? 'the permission'}" in your device settings '
+              'to use this feature.',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  openAppSettings();
+                  Navigator.of(context).pop();
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () {
-              openAppSettings();
-              Navigator.of(context).pop();
-            },
-            child: const Text('Open Settings'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -152,9 +137,7 @@ class PermissionService {
   }
 
   /// Checks multiple permissions and returns a map of results.
-  static Future<Map<Permission, bool>> checkPermissions(
-    List<Permission> permissions,
-  ) async {
+  static Future<Map<Permission, bool>> checkPermissions(List<Permission> permissions) async {
     final results = <Permission, bool>{};
     for (final permission in permissions) {
       results[permission] = await permission.isGranted;
@@ -165,11 +148,7 @@ class PermissionService {
 
 /// Holds metadata about a permission for the explanation dialog.
 class PermissionInfo {
-  const PermissionInfo({
-    required this.title,
-    required this.explanation,
-    required this.icon,
-  });
+  const PermissionInfo({required this.title, required this.explanation, required this.icon});
 
   /// Short title (e.g., "Microphone Access").
   final String title;

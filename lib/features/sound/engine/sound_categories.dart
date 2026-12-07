@@ -223,8 +223,8 @@ class SoundCategories {
 
   /// Sensitivity 0 = low, 1 = balanced, 2 = high → threshold multiplier.
   static double sensitivityFactor(int sensitivity) => switch (sensitivity) {
-        0 => 1.35,
-        2 => 0.7,
-        _ => 1.0,
-      };
+    0 => 1.35,
+    2 => 0.7,
+    _ => 1.0,
+  };
 }

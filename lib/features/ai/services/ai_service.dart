@@ -27,21 +27,19 @@ class AIService {
   final AiReplyLength replyLength;
   final double chatTemperature;
 
-  bool get isConfigured =>
-      primary.isConfigured || (secondary?.isConfigured ?? false);
+  bool get isConfigured => primary.isConfigured || (secondary?.isConfigured ?? false);
 
   String get activeProviderName =>
       primary.isConfigured ? primary.providerName : (secondary?.providerName ?? '—');
 
   List<AIProvider> get _chain => [
-        if (primary.isConfigured) primary,
-        if (secondary != null && secondary!.isConfigured) secondary!,
-      ];
+    if (primary.isConfigured) primary,
+    if (secondary != null && secondary!.isConfigured) secondary!,
+  ];
 
   String get chatSystemPrompt {
     final length = switch (replyLength) {
-      AiReplyLength.short =>
-        'Keep answers very short: 1-3 short sentences or up to 4 bullets.',
+      AiReplyLength.short => 'Keep answers very short: 1-3 short sentences or up to 4 bullets.',
       AiReplyLength.balanced =>
         'Keep answers clear and reasonably brief. Prefer short paragraphs and bullet lists.',
       AiReplyLength.detailed =>
@@ -65,10 +63,13 @@ class AIService {
   }) async* {
     final chain = _chain;
     if (chain.isEmpty) {
-      throw AiException('No AI provider is configured. Add an API key in Settings → AI.',
-          retryable: false);
+      throw AiException(
+        'No AI provider is configured. Add an API key in Settings → AI.',
+        retryable: false,
+      );
     }
-    final tokens = maxTokens ??
+    final tokens =
+        maxTokens ??
         switch (replyLength) {
           AiReplyLength.short => 400,
           AiReplyLength.balanced => 1000,
@@ -133,22 +134,22 @@ class AIService {
   // ── Reading / accessibility helpers ──
 
   Future<Result<String>> simplify(String text) => complete(
-        'Rewrite the text below so it is very easy to read for someone with dyslexia '
-        'or ADHD. Use short sentences, simple words, and short paragraphs. Bold the key '
-        'ideas. Keep the original language of the text. Output only the rewritten text.'
-        '\n\nTEXT:\n$text',
-      );
+    'Rewrite the text below so it is very easy to read for someone with dyslexia '
+    'or ADHD. Use short sentences, simple words, and short paragraphs. Bold the key '
+    'ideas. Keep the original language of the text. Output only the rewritten text.'
+    '\n\nTEXT:\n$text',
+  );
 
   Future<Result<String>> summarize(String text) => complete(
-        'Summarise the text below. Start with a 2-sentence summary, then list the key '
-        'points as short bullets. Use the same language as the text.\n\nTEXT:\n$text',
-      );
+    'Summarise the text below. Start with a 2-sentence summary, then list the key '
+    'points as short bullets. Use the same language as the text.\n\nTEXT:\n$text',
+  );
 
   Future<Result<String>> explain(String text) => complete(
-        'Explain the text below in simple, literal language as if to a curious '
-        'teenager. Define any difficult words in a short "Words to know" list. '
-        'Use the same language as the text.\n\nTEXT:\n$text',
-      );
+    'Explain the text below in simple, literal language as if to a curious '
+    'teenager. Define any difficult words in a short "Words to know" list. '
+    'Use the same language as the text.\n\nTEXT:\n$text',
+  );
 
   Future<Result<String>> translate(String text, String targetCode) {
     final target = AppLanguages.byCode(targetCode).name;

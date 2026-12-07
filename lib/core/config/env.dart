@@ -33,9 +33,6 @@ abstract class Env {
   ///
   /// Defaults to the public instance. Users can self-host
   /// for better performance and no rate limits.
-  @EnviedField(
-    varName: 'LIBRE_TRANSLATE_URL',
-    defaultValue: 'https://translate.terraprint.co',
-  )
+  @EnviedField(varName: 'LIBRE_TRANSLATE_URL', defaultValue: 'https://translate.terraprint.co')
   static String libreTranslateUrl = _Env.libreTranslateUrl;
 }

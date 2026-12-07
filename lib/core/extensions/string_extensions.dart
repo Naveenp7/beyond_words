@@ -45,6 +45,5 @@ extension NullableStringExtensions on String? {
   bool get isNullOrBlank => this == null || this!.isBlank;
 
   /// Returns the string or a default value if null/empty.
-  String orDefault(String defaultValue) =>
-      isNullOrEmpty ? defaultValue : this!;
+  String orDefault(String defaultValue) => isNullOrEmpty ? defaultValue : this!;
 }

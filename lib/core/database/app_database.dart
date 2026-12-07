@@ -76,16 +76,12 @@ class AppDatabase extends _$AppDatabase {
 
   /// Retrieves all captions, newest first.
   Future<List<CaptionEntry>> getAllCaptions() {
-    return (select(captionEntries)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .get();
+    return (select(captionEntries)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
   }
 
   /// Watches all captions as a reactive stream.
   Stream<List<CaptionEntry>> watchAllCaptions() {
-    return (select(captionEntries)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .watch();
+    return (select(captionEntries)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch();
   }
 
   /// Deletes a caption by [id].
@@ -95,8 +91,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// Toggles the favorite status of a caption.
   Future<void> toggleCaptionFavorite(int id, {required bool isFavorite}) {
-    return (update(captionEntries)..where((t) => t.id.equals(id)))
-        .write(CaptionEntriesCompanion(isFavorite: Value(isFavorite)));
+    return (update(
+      captionEntries,
+    )..where((t) => t.id.equals(id))).write(CaptionEntriesCompanion(isFavorite: Value(isFavorite)));
   }
 
   // ──────────────────────────────────────────────────────────
@@ -110,16 +107,12 @@ class AppDatabase extends _$AppDatabase {
 
   /// Retrieves all OCR entries, newest first.
   Future<List<OcrEntry>> getAllOcrEntries() {
-    return (select(ocrEntries)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .get();
+    return (select(ocrEntries)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
   }
 
   /// Watches all OCR entries as a reactive stream.
   Stream<List<OcrEntry>> watchAllOcrEntries() {
-    return (select(ocrEntries)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .watch();
+    return (select(ocrEntries)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch();
   }
 
   /// Deletes an OCR entry by [id].
@@ -138,25 +131,18 @@ class AppDatabase extends _$AppDatabase {
 
   /// Retrieves all reading sessions, most recently opened first.
   Future<List<ReadingSession>> getAllReadingSessions() {
-    return (select(readingSessions)
-          ..orderBy([(t) => OrderingTerm.desc(t.lastOpenedAt)]))
-        .get();
+    return (select(readingSessions)..orderBy([(t) => OrderingTerm.desc(t.lastOpenedAt)])).get();
   }
 
   /// Watches all reading sessions as a reactive stream.
   Stream<List<ReadingSession>> watchAllReadingSessions() {
-    return (select(readingSessions)
-          ..orderBy([(t) => OrderingTerm.desc(t.lastOpenedAt)]))
-        .watch();
+    return (select(readingSessions)..orderBy([(t) => OrderingTerm.desc(t.lastOpenedAt)])).watch();
   }
 
   /// Updates reading progress for a session.
   Future<void> updateReadingProgress(int id, double progress) {
     return (update(readingSessions)..where((t) => t.id.equals(id))).write(
-      ReadingSessionsCompanion(
-        progress: Value(progress),
-        lastOpenedAt: Value(DateTime.now()),
-      ),
+      ReadingSessionsCompanion(progress: Value(progress), lastOpenedAt: Value(DateTime.now())),
     );
   }
 
@@ -192,9 +178,8 @@ class AppDatabase extends _$AppDatabase {
 
   /// Gets all unique conversation IDs with their latest message.
   Future<List<ChatMessage>> getConversationList() async {
-    final allMessages = await (select(chatMessages)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .get();
+    final allMessages =
+        await (select(chatMessages)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
 
     // Group by conversation and take the latest from each.
     final Map<String, ChatMessage> latest = {};
@@ -213,26 +198,24 @@ class AppDatabase extends _$AppDatabase {
   /// Watches one row per conversation (its first user message) for the
   /// conversation list, newest conversation first.
   Stream<List<ChatMessage>> watchConversationHeads() {
-    return (select(chatMessages)..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
-        .watch()
-        .map((all) {
+    return (select(chatMessages)
+      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])).watch().map((all) {
       final heads = <String, ChatMessage>{};
       final latest = <String, DateTime>{};
       for (final m in all) {
         if (m.role == 'user') heads.putIfAbsent(m.conversationId, () => m);
         latest[m.conversationId] = m.createdAt;
       }
-      final list = heads.values.toList()
-        ..sort((a, b) => latest[b.conversationId]!.compareTo(latest[a.conversationId]!));
+      final list =
+          heads.values.toList()
+            ..sort((a, b) => latest[b.conversationId]!.compareTo(latest[a.conversationId]!));
       return list;
     });
   }
 
   /// Deletes all messages in a conversation.
   Future<int> deleteConversation(String conversationId) {
-    return (delete(chatMessages)
-          ..where((t) => t.conversationId.equals(conversationId)))
-        .go();
+    return (delete(chatMessages)..where((t) => t.conversationId.equals(conversationId))).go();
   }
 
   // ──────────────────────────────────────────────────────────
@@ -246,16 +229,12 @@ class AppDatabase extends _$AppDatabase {
 
   /// Retrieves all detected sounds, newest first.
   Future<List<DetectedSound>> getAllDetectedSounds() {
-    return (select(detectedSounds)
-          ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)]))
-        .get();
+    return (select(detectedSounds)..orderBy([(t) => OrderingTerm.desc(t.detectedAt)])).get();
   }
 
   /// Watches all detected sounds as a reactive stream.
   Stream<List<DetectedSound>> watchAllDetectedSounds() {
-    return (select(detectedSounds)
-          ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)]))
-        .watch();
+    return (select(detectedSounds)..orderBy([(t) => OrderingTerm.desc(t.detectedAt)])).watch();
   }
 
   /// Watches the most recent [limit] detected sounds.
@@ -280,15 +259,13 @@ class AppDatabase extends _$AppDatabase {
 
   /// Updates the stored text of an OCR entry (after edits).
   Future<void> updateOcrText(int id, String text) {
-    return (update(ocrEntries)..where((t) => t.id.equals(id)))
-        .write(OcrEntriesCompanion(extractedText: Value(text)));
+    return (update(ocrEntries)
+      ..where((t) => t.id.equals(id))).write(OcrEntriesCompanion(extractedText: Value(text)));
   }
 
   /// Deletes all detected sounds older than [cutoff].
   Future<int> deleteOldDetectedSounds(DateTime cutoff) {
-    return (delete(detectedSounds)
-          ..where((t) => t.detectedAt.isSmallerThanValue(cutoff)))
-        .go();
+    return (delete(detectedSounds)..where((t) => t.detectedAt.isSmallerThanValue(cutoff))).go();
   }
 
   // ──────────────────────────────────────────────────────────
@@ -309,17 +286,14 @@ class AppDatabase extends _$AppDatabase {
 
   /// Gets a preference value by key.
   Future<String?> getPreference(String key) async {
-    final result = await (select(userPreferences)
-          ..where((t) => t.key.equals(key)))
-        .getSingleOrNull();
+    final result =
+        await (select(userPreferences)..where((t) => t.key.equals(key))).getSingleOrNull();
     return result?.value;
   }
 
   /// Gets all preferences in a category.
   Future<List<UserPreference>> getPreferencesByCategory(String category) {
-    return (select(userPreferences)
-          ..where((t) => t.category.equals(category)))
-        .get();
+    return (select(userPreferences)..where((t) => t.category.equals(category))).get();
   }
 
   /// Exports all preferences as a map (for backup).

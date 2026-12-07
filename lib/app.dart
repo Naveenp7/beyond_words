@@ -35,18 +35,15 @@ class BeyondWordsApp extends ConsumerWidget {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: isSystem ? ThemeMode.system : ThemeMode.light,
-      themeAnimationDuration: settings.reduceMotion
-          ? Duration.zero
-          : const Duration(milliseconds: 250),
+      themeAnimationDuration:
+          settings.reduceMotion ? Duration.zero : const Duration(milliseconds: 250),
       routerConfig: router,
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         final systemScale = mq.textScaler.scale(1.0);
         return MediaQuery(
           data: mq.copyWith(
-            textScaler: TextScaler.linear(
-              (systemScale * settings.fontScale).clamp(0.8, 2.2),
-            ),
+            textScaler: TextScaler.linear((systemScale * settings.fontScale).clamp(0.8, 2.2)),
             disableAnimations: settings.reduceMotion || mq.disableAnimations,
           ),
           child: SoundAlertOverlay(child: child ?? const SizedBox.shrink()),

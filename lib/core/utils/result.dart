@@ -27,11 +27,8 @@ sealed class Result<T> {
   const factory Result.success(T data) = Success<T>;
 
   /// Creates a failure result with an error [message] and optional [exception].
-  const factory Result.failure(
-    String message, {
-    Object? exception,
-    StackTrace? stackTrace,
-  }) = Failure<T>;
+  const factory Result.failure(String message, {Object? exception, StackTrace? stackTrace}) =
+      Failure<T>;
 
   /// Pattern matches on the result type.
   R when<R>({
@@ -41,18 +38,12 @@ sealed class Result<T> {
 
   /// Returns the data if success, otherwise returns [defaultValue].
   T getOrElse(T defaultValue) {
-    return when(
-      success: (data) => data,
-      failure: (_, __) => defaultValue,
-    );
+    return when(success: (data) => data, failure: (_, __) => defaultValue);
   }
 
   /// Returns the data if success, otherwise returns null.
   T? getOrNull() {
-    return when(
-      success: (data) => data,
-      failure: (_, __) => null,
-    );
+    return when(success: (data) => data, failure: (_, __) => null);
   }
 
   /// Returns true if this result is a success.
@@ -65,19 +56,15 @@ sealed class Result<T> {
   Result<R> map<R>(R Function(T data) transform) {
     return when(
       success: (data) => Result.success(transform(data)),
-      failure: (message, exception) =>
-          Result.failure(message, exception: exception),
+      failure: (message, exception) => Result.failure(message, exception: exception),
     );
   }
 
   /// Flat maps the success value using [transform].
-  Future<Result<R>> flatMap<R>(
-    Future<Result<R>> Function(T data) transform,
-  ) async {
+  Future<Result<R>> flatMap<R>(Future<Result<R>> Function(T data) transform) async {
     return when(
       success: (data) => transform(data),
-      failure: (message, exception) async =>
-          Result.failure(message, exception: exception),
+      failure: (message, exception) async => Result.failure(message, exception: exception),
     );
   }
 }
@@ -110,11 +97,7 @@ final class Success<T> extends Result<T> {
 
 /// Represents a failed operation with an error [message].
 final class Failure<T> extends Result<T> {
-  const Failure(
-    this.message, {
-    this.exception,
-    this.stackTrace,
-  }) : super._();
+  const Failure(this.message, {this.exception, this.stackTrace}) : super._();
 
   /// Human-readable error message.
   final String message;

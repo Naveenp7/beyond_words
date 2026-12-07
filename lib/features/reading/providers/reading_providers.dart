@@ -87,8 +87,7 @@ class ReadingPreferencesState {
   }
 }
 
-final readingPreferencesProvider =
-    NotifierProvider<ReadingPreferences, ReadingPreferencesState>(
+final readingPreferencesProvider = NotifierProvider<ReadingPreferences, ReadingPreferencesState>(
   ReadingPreferences.new,
 );
 

@@ -18,18 +18,24 @@ class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
 
   static const criticalChannel = 'bw_sound_critical_v2';
   static const alertChannel = 'bw_sound_alert_v2';
   static const infoChannel = 'bw_sound_info_v2';
 
-  static final Int64List _criticalPattern =
-      Int64List.fromList([0, 900, 250, 900, 250, 900, 250, 900]);
-  static final Int64List _alertPattern =
-      Int64List.fromList([0, 500, 200, 500, 200, 500]);
+  static final Int64List _criticalPattern = Int64List.fromList([
+    0,
+    900,
+    250,
+    900,
+    250,
+    900,
+    250,
+    900,
+  ]);
+  static final Int64List _alertPattern = Int64List.fromList([0, 500, 200, 500, 200, 500]);
   static final Int64List _infoPattern = Int64List.fromList([0, 300, 150, 300]);
 
   Future<void> init() async {
@@ -38,11 +44,10 @@ class NotificationService {
       const android = AndroidInitializationSettings('@drawable/ic_stat_logo');
       await _plugin.initialize(
         const InitializationSettings(android: android),
-        onDidReceiveNotificationResponse: (r) =>
-            log.d('Notification tapped: ${r.payload}'),
+        onDidReceiveNotificationResponse: (r) => log.d('Notification tapped: ${r.payload}'),
       );
-      final impl = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final impl =
+          _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await impl?.createNotificationChannel(
         AndroidNotificationChannel(
           criticalChannel,
@@ -82,15 +87,15 @@ class NotificationService {
 
   /// Asks for POST_NOTIFICATIONS (Android 13+). Returns true if allowed.
   Future<bool> requestPermission() async {
-    final impl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final impl =
+        _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final granted = await impl?.requestNotificationsPermission();
     return granted ?? true;
   }
 
   Future<bool> areEnabled() async {
-    final impl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final impl =
+        _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     return await impl?.areNotificationsEnabled() ?? true;
   }
 
@@ -111,33 +116,34 @@ class NotificationService {
 
     final (channel, channelName, pattern, importance) = switch (category.priority) {
       SoundPriority.critical => (
-          criticalChannel,
-          'Critical sound alerts',
-          _criticalPattern,
-          Importance.max
-        ),
+        criticalChannel,
+        'Critical sound alerts',
+        _criticalPattern,
+        Importance.max,
+      ),
       SoundPriority.high => (alertChannel, 'Sound alerts', _alertPattern, Importance.high),
       SoundPriority.normal => (infoChannel, 'Everyday sounds', _infoPattern, Importance.high),
     };
 
-    final title = category.isCritical
-        ? '${category.emoji} ${category.name.toUpperCase()}'
-        : '${category.emoji} ${category.name}';
-    final detail = label.toLowerCase() == category.name.toLowerCase()
-        ? ''
-        : ' ($label)';
-    final body = category.isCritical
-        ? 'Detected nearby$detail at $hh:$mm. Check your surroundings now.'
-        : 'Heard nearby$detail at $hh:$mm · $pct% sure';
+    final title =
+        category.isCritical
+            ? '${category.emoji} ${category.name.toUpperCase()}'
+            : '${category.emoji} ${category.name}';
+    final detail = label.toLowerCase() == category.name.toLowerCase() ? '' : ' ($label)';
+    final body =
+        category.isCritical
+            ? 'Detected nearby$detail at $hh:$mm. Check your surroundings now.'
+            : 'Heard nearby$detail at $hh:$mm · $pct% sure';
 
     final details = AndroidNotificationDetails(
       channel,
       channelName,
       importance: importance,
       priority: category.isCritical ? Priority.max : Priority.high,
-      category: category.isCritical
-          ? AndroidNotificationCategory.alarm
-          : AndroidNotificationCategory.event,
+      category:
+          category.isCritical
+              ? AndroidNotificationCategory.alarm
+              : AndroidNotificationCategory.event,
       visibility: NotificationVisibility.public,
       vibrationPattern: pattern,
       enableVibration: !silent,
@@ -168,9 +174,9 @@ class NotificationService {
 
   /// Sends a sample alert so the user can confirm their watch receives it.
   Future<void> showTestAlert() => showSoundAlert(
-        category: SoundCategories.byId('doorbell')!,
-        label: 'Test alert from Beyond Words',
-        confidence: 1,
-        time: DateTime.now(),
-      );
+    category: SoundCategories.byId('doorbell')!,
+    label: 'Test alert from Beyond Words',
+    confidence: 1,
+    time: DateTime.now(),
+  );
 }

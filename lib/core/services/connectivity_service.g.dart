@@ -6,8 +6,7 @@ part of 'connectivity_service.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$connectivityStatusHash() =>
-    r'ace3bb5f70ad79a4bc6a23266be274c2cbdab492';
+String _$connectivityStatusHash() => r'ace3bb5f70ad79a4bc6a23266be274c2cbdab492';
 
 /// Provides the current network connectivity status.
 ///
@@ -26,9 +25,8 @@ String _$connectivityStatusHash() =>
 final connectivityStatusProvider = AutoDisposeStreamProvider<bool>.internal(
   connectivityStatus,
   name: r'connectivityStatusProvider',
-  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-      ? null
-      : _$connectivityStatusHash,
+  debugGetCreateSourceHash:
+      const bool.fromEnvironment('dart.vm.product') ? null : _$connectivityStatusHash,
   dependencies: null,
   allTransitiveDependencies: null,
 );
@@ -45,9 +43,8 @@ String _$isConnectedHash() => r'445a21b088f5cc6117af76cf4a7f84c93e5a5a70';
 final isConnectedProvider = AutoDisposeFutureProvider<bool>.internal(
   isConnected,
   name: r'isConnectedProvider',
-  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-      ? null
-      : _$isConnectedHash,
+  debugGetCreateSourceHash:
+      const bool.fromEnvironment('dart.vm.product') ? null : _$isConnectedHash,
   dependencies: null,
   allTransitiveDependencies: null,
 );

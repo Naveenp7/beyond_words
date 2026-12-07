@@ -7,8 +7,7 @@ class AssetPaths {
 
   // ── Fonts ──
   static const String fontsDir = 'assets/fonts';
-  static const String openDyslexicRegular =
-      'assets/fonts/OpenDyslexic-Regular.otf';
+  static const String openDyslexicRegular = 'assets/fonts/OpenDyslexic-Regular.otf';
   static const String openDyslexicBold = 'assets/fonts/OpenDyslexic-Bold.otf';
 
   // ── Images ──

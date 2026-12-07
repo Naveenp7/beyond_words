@@ -75,14 +75,26 @@ class SettingsScreen extends ConsumerWidget {
                                   height: 42,
                                   decoration: BoxDecoration(
                                     color: AppColorSchemes.accents[i].color,
+                                    // Monochrome shows as a half-black, half-white circle.
+                                    gradient: i == AppColorSchemes.monoIndex
+                                        ? const LinearGradient(
+                                            colors: [Colors.black, Colors.black, Colors.white, Colors.white],
+                                            stops: [0, 0.5, 0.5, 1],
+                                          )
+                                        : null,
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: s.accent == i ? cs.onSurface : Colors.transparent,
+                                      color: s.accent == i ? cs.onSurface : cs.outlineVariant,
                                       width: 3,
                                     ),
                                   ),
                                   child: s.accent == i
-                                      ? const Icon(Icons.check_rounded, color: Colors.white)
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          color: i == AppColorSchemes.monoIndex
+                                              ? const Color(0xFF888888)
+                                              : Colors.white,
+                                        )
                                       : null,
                                 ),
                               ),

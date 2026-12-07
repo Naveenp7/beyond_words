@@ -28,12 +28,36 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final _scroll = ScrollController();
 
   static const _suggestions = [
-    (Icons.lightbulb_outline_rounded, 'Explain simply', 'Explain what "inflation" means in simple words.'),
-    (Icons.edit_note_rounded, 'Write a message', 'Help me write a short message to my doctor asking for an appointment next week.'),
-    (Icons.translate_rounded, 'Translate', 'Translate "Where is the nearest hospital?" into Malayalam, Hindi and Tamil.'),
-    (Icons.checklist_rounded, 'Plan my day', 'Break "clean my room" into small, easy steps with time estimates.'),
-    (Icons.sign_language_rounded, 'Deaf awareness', 'Give me 5 tips to tell people how to communicate with me as a Deaf person.'),
-    (Icons.summarize_rounded, 'Summarise', 'Summarise the main idea of a long text I will paste next.'),
+    (
+      Icons.lightbulb_outline_rounded,
+      'Explain simply',
+      'Explain what "inflation" means in simple words.',
+    ),
+    (
+      Icons.edit_note_rounded,
+      'Write a message',
+      'Help me write a short message to my doctor asking for an appointment next week.',
+    ),
+    (
+      Icons.translate_rounded,
+      'Translate',
+      'Translate "Where is the nearest hospital?" into Malayalam, Hindi and Tamil.',
+    ),
+    (
+      Icons.checklist_rounded,
+      'Plan my day',
+      'Break "clean my room" into small, easy steps with time estimates.',
+    ),
+    (
+      Icons.sign_language_rounded,
+      'Deaf awareness',
+      'Give me 5 tips to tell people how to communicate with me as a Deaf person.',
+    ),
+    (
+      Icons.summarize_rounded,
+      'Summarise',
+      'Summarise the main idea of a long text I will paste next.',
+    ),
   ];
 
   @override
@@ -61,9 +85,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final online = ref.watch(connectivityStatusProvider).valueOrNull ?? true;
     final ctrl = ref.read(chatControllerProvider.notifier);
 
-    final title = messages.isEmpty
-        ? 'AI Assistant'
-        : messages.firstWhere((m) => m.role == 'user', orElse: () => messages.first).content;
+    final title =
+        messages.isEmpty
+            ? 'AI Assistant'
+            : messages.firstWhere((m) => m.role == 'user', orElse: () => messages.first).content;
 
     return Scaffold(
       appBar: AppBar(
@@ -109,32 +134,33 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 onTap: () => context.pushNamed(RouteNames.settings),
               ),
             Expanded(
-              child: messages.isEmpty && !chat.isStreaming
-                  ? _EmptyChat(onPick: _send)
-                  : ListView.builder(
-                      controller: _scroll,
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                      itemCount: messages.length + (chat.isStreaming ? 1 : 0),
-                      itemBuilder: (context, i) {
-                        if (chat.isStreaming && i == 0) {
-                          return _AssistantBubble(
-                            text: chat.streamingText ?? '',
-                            streaming: true,
-                          );
-                        }
-                        final idx = messages.length - 1 - (i - (chat.isStreaming ? 1 : 0));
-                        final m = messages[idx];
-                        final isLast = idx == messages.length - 1;
-                        return m.role == 'user'
-                            ? _UserBubble(text: m.content)
-                            : _AssistantBubble(
+              child:
+                  messages.isEmpty && !chat.isStreaming
+                      ? _EmptyChat(onPick: _send)
+                      : ListView.builder(
+                        controller: _scroll,
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        itemCount: messages.length + (chat.isStreaming ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (chat.isStreaming && i == 0) {
+                            return _AssistantBubble(
+                              text: chat.streamingText ?? '',
+                              streaming: true,
+                            );
+                          }
+                          final idx = messages.length - 1 - (i - (chat.isStreaming ? 1 : 0));
+                          final m = messages[idx];
+                          final isLast = idx == messages.length - 1;
+                          return m.role == 'user'
+                              ? _UserBubble(text: m.content)
+                              : _AssistantBubble(
                                 text: m.content,
                                 streaming: false,
                                 onRegenerate: isLast && !chat.isStreaming ? ctrl.regenerate : null,
                               );
-                      },
-                    ),
+                        },
+                      ),
             ),
             if (chat.error != null)
               Padding(
@@ -148,8 +174,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       Icon(Icons.error_outline_rounded, color: t.colorScheme.onErrorContainer),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(chat.error!,
-                            style: TextStyle(color: t.colorScheme.onErrorContainer)),
+                        child: Text(
+                          chat.error!,
+                          style: TextStyle(color: t.colorScheme.onErrorContainer),
+                        ),
                       ),
                       TextButton(onPressed: ctrl.regenerate, child: const Text('Retry')),
                       IconButton(
@@ -177,74 +205,85 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.65,
-        maxChildSize: 0.92,
-        builder: (ctx, scroll) => Consumer(
-          builder: (ctx, ref, _) {
-            final heads = ref.watch(conversationHeadsProvider).valueOrNull ?? const [];
-            final current = ref.watch(chatControllerProvider).conversationId;
-            final ctrl = ref.read(chatControllerProvider.notifier);
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 16, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text('Conversations', style: Theme.of(ctx).textTheme.titleLarge),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: () {
-                          ctrl.newConversation();
-                          Navigator.pop(ctx);
-                        },
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('New'),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: heads.isEmpty
-                      ? const EmptyHint(
-                          icon: Icons.forum_outlined,
-                          title: 'No conversations yet',
-                        )
-                      : ListView.builder(
-                          controller: scroll,
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                          itemCount: heads.length,
-                          itemBuilder: (ctx, i) {
-                            final h = heads[i];
-                            return ListTile(
-                              selected: h.conversationId == current,
-                              leading: const Icon(Icons.chat_bubble_outline_rounded),
-                              title: Text(h.content, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(
-                                '${h.createdAt.day}/${h.createdAt.month} · '
-                                '${h.createdAt.hour.toString().padLeft(2, '0')}:'
-                                '${h.createdAt.minute.toString().padLeft(2, '0')}',
+      builder:
+          (ctx) => DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.65,
+            maxChildSize: 0.92,
+            builder:
+                (ctx, scroll) => Consumer(
+                  builder: (ctx, ref, _) {
+                    final heads = ref.watch(conversationHeadsProvider).valueOrNull ?? const [];
+                    final current = ref.watch(chatControllerProvider).conversationId;
+                    final ctrl = ref.read(chatControllerProvider.notifier);
+                    return Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 0, 16, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Conversations',
+                                  style: Theme.of(ctx).textTheme.titleLarge,
+                                ),
                               ),
-                              trailing: IconButton(
-                                tooltip: 'Delete',
-                                icon: const Icon(Icons.delete_outline_rounded),
-                                onPressed: () => ctrl.deleteConversation(h.conversationId),
+                              FilledButton.tonalIcon(
+                                onPressed: () {
+                                  ctrl.newConversation();
+                                  Navigator.pop(ctx);
+                                },
+                                icon: const Icon(Icons.add_rounded),
+                                label: const Text('New'),
                               ),
-                              onTap: () {
-                                ctrl.openConversation(h.conversationId);
-                                Navigator.pop(ctx);
-                              },
-                            );
-                          },
+                            ],
+                          ),
                         ),
+                        Expanded(
+                          child:
+                              heads.isEmpty
+                                  ? const EmptyHint(
+                                    icon: Icons.forum_outlined,
+                                    title: 'No conversations yet',
+                                  )
+                                  : ListView.builder(
+                                    controller: scroll,
+                                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                                    itemCount: heads.length,
+                                    itemBuilder: (ctx, i) {
+                                      final h = heads[i];
+                                      return ListTile(
+                                        selected: h.conversationId == current,
+                                        leading: const Icon(Icons.chat_bubble_outline_rounded),
+                                        title: Text(
+                                          h.content,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        subtitle: Text(
+                                          '${h.createdAt.day}/${h.createdAt.month} · '
+                                          '${h.createdAt.hour.toString().padLeft(2, '0')}:'
+                                          '${h.createdAt.minute.toString().padLeft(2, '0')}',
+                                        ),
+                                        trailing: IconButton(
+                                          tooltip: 'Delete',
+                                          icon: const Icon(Icons.delete_outline_rounded),
+                                          onPressed:
+                                              () => ctrl.deleteConversation(h.conversationId),
+                                        ),
+                                        onTap: () {
+                                          ctrl.openConversation(h.conversationId);
+                                          Navigator.pop(ctx);
+                                        },
+                                      );
+                                    },
+                                  ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-              ],
-            );
-          },
-        ),
-      ),
+          ),
     );
   }
 }
@@ -269,8 +308,7 @@ class _Banner extends StatelessWidget {
               Icon(icon, size: 20, color: AppColors.onContainer(context, color)),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(text,
-                    style: TextStyle(color: AppColors.onContainer(context, color))),
+                child: Text(text, style: TextStyle(color: AppColors.onContainer(context, color))),
               ),
               if (onTap != null) const Icon(Icons.chevron_right_rounded),
             ],
@@ -297,13 +335,13 @@ class _EmptyChat extends StatelessWidget {
             height: 72,
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [t.colorScheme.primary, AppColors.aiModule],
+                colors: [t.colorScheme.primary, AppColors.feature(context, AppColors.aiModule)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 36),
+            child: Icon(Icons.auto_awesome_rounded, color: t.colorScheme.onPrimary, size: 36),
           ),
         ),
         const SizedBox(height: 16),
@@ -337,15 +375,18 @@ class _EmptyChat extends StatelessWidget {
                         children: [
                           Icon(s.$1, color: t.colorScheme.primary),
                           const SizedBox(height: 8),
-                          Text(s.$2,
-                              style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          Text(
+                            s.$2,
+                            style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                          ),
                           const SizedBox(height: 2),
                           Text(
                             s.$3,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: t.textTheme.bodySmall
-                                ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                            style: t.textTheme.bodySmall?.copyWith(
+                              color: t.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
@@ -416,10 +457,12 @@ class _AssistantBubble extends ConsumerWidget {
             height: 32,
             margin: const EdgeInsets.only(top: 2, right: 10),
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [cs.primary, AppColors.aiModule]),
+              gradient: LinearGradient(
+                colors: [cs.primary, AppColors.feature(context, AppColors.aiModule)],
+              ),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 18),
+            child: Icon(Icons.auto_awesome_rounded, color: cs.onPrimary, size: 18),
           ),
           Expanded(
             child: Column(
@@ -437,24 +480,25 @@ class _AssistantBubble extends ConsumerWidget {
                       bottomRight: Radius.circular(20),
                     ),
                   ),
-                  child: text.isEmpty && streaming
-                      ? const _Thinking()
-                      : MarkdownBody(
-                          data: streaming ? '$text ▍' : text,
-                          selectable: !streaming,
-                          styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
-                            p: t.textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.5),
-                            listBullet: t.textTheme.bodyLarge?.copyWith(fontSize: 16),
-                            code: t.textTheme.bodyMedium?.copyWith(
-                              fontFamily: 'monospace',
-                              backgroundColor: cs.surfaceContainerHighest,
-                            ),
-                            blockquoteDecoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(8),
+                  child:
+                      text.isEmpty && streaming
+                          ? const _Thinking()
+                          : MarkdownBody(
+                            data: streaming ? '$text ▍' : text,
+                            selectable: !streaming,
+                            styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
+                              p: t.textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.5),
+                              listBullet: t.textTheme.bodyLarge?.copyWith(fontSize: 16),
+                              code: t.textTheme.bodyMedium?.copyWith(
+                                fontFamily: 'monospace',
+                                backgroundColor: cs.surfaceContainerHighest,
+                              ),
+                              blockquoteDecoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
                             ),
                           ),
-                        ),
                 ),
                 if (!streaming)
                   Padding(
@@ -491,9 +535,8 @@ class _AssistantBubble extends ConsumerWidget {
     );
   }
 
-  static String _plain(String md) => md
-      .replaceAll(RegExp(r'[*_`#>]'), '')
-      .replaceAll(RegExp(r'\[(.*?)\]\(.*?\)'), r'$1');
+  static String _plain(String md) =>
+      md.replaceAll(RegExp(r'[*_`#>]'), '').replaceAll(RegExp(r'\[(.*?)\]\(.*?\)'), r'$1');
 }
 
 class _MiniAction extends StatelessWidget {
@@ -523,8 +566,10 @@ class _Thinking extends StatefulWidget {
 }
 
 class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
 
   @override
   void dispose() {
@@ -539,18 +584,22 @@ class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixi
       height: 22,
       child: AnimatedBuilder(
         animation: _c,
-        builder: (_, __) => Row(
-          children: List.generate(3, (i) {
-            final v = ((_c.value * 3 - i) % 3);
-            final o = v < 1 ? 0.35 + 0.65 * (1 - (v - 0.5).abs() * 2) : 0.35;
-            return Container(
-              margin: const EdgeInsets.only(right: 6),
-              width: 9,
-              height: 9,
-              decoration: BoxDecoration(color: color.withValues(alpha: o), shape: BoxShape.circle),
-            );
-          }),
-        ),
+        builder:
+            (_, __) => Row(
+              children: List.generate(3, (i) {
+                final v = ((_c.value * 3 - i) % 3);
+                final o = v < 1 ? 0.35 + 0.65 * (1 - (v - 0.5).abs() * 2) : 0.35;
+                return Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: o),
+                    shape: BoxShape.circle,
+                  ),
+                );
+              }),
+            ),
       ),
     );
   }

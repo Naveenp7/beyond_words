@@ -108,6 +108,10 @@ class _ScaffoldWithNavBar extends ConsumerWidget {
     final reduceMotion = ref.watch(settingsProvider.select((s) => s.reduceMotion));
 
     return Scaffold(
+      // Content runs to the bottom edge and scrolls behind the floating
+      // buttons; each screen adds MediaQuery bottom padding so nothing is
+      // ever hidden under them.
+      extendBody: true,
       body: shell,
       bottomNavigationBar: FloatingNavBar(
         tabs: _tabs,

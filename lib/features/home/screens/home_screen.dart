@@ -7,6 +7,7 @@ import '../../../core/constants/languages.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/router/route_names.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/services/tts_service.dart';
 import '../../../shared/widgets/ui_kit.dart';
 import '../../sound/engine/sound_categories.dart';
@@ -117,7 +118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
               sliver: SliverList.list(
                 children: [
                   _SoundHero(state: sound),
@@ -456,7 +457,7 @@ class _FeatureTile extends StatelessWidget {
     ];
     return SurfaceCard(
       onTap: onTap,
-      borderColor: active ? color : null,
+      borderColor: active ? AppColors.feature(context, color) : null,
       child:
           wide
               ? Row(children: content)

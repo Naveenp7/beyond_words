@@ -48,8 +48,6 @@ extension DateExtensions on DateTime {
   /// Returns true if this date is yesterday.
   bool get isYesterday {
     final DateTime yesterday = DateTime.now().subtract(const Duration(days: 1));
-    return year == yesterday.year &&
-        month == yesterday.month &&
-        day == yesterday.day;
+    return year == yesterday.year && month == yesterday.month && day == yesterday.day;
   }
 }

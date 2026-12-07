@@ -23,8 +23,7 @@ Stream<bool> connectivityStatus(ConnectivityStatusRef ref) {
   final connectivity = Connectivity();
 
   return connectivity.onConnectivityChanged.map((results) {
-    final isConnected =
-        results.any((r) => r != ConnectivityResult.none);
+    final isConnected = results.any((r) => r != ConnectivityResult.none);
     log.i('Connectivity changed: ${isConnected ? "online" : "offline"}');
     return isConnected;
   });

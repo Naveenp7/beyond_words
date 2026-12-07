@@ -83,48 +83,49 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
           PopupMenuButton<String>(
             tooltip: 'More',
             onSelected: (v) => _onMenu(v, live),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'flip',
-                child: ListTile(
-                  leading: const Icon(Icons.screen_rotation_alt_rounded),
-                  title: Text(_flipTranslation ? 'Unflip translation' : 'Face-to-face mode'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'copy',
-                child: ListTile(
-                  leading: Icon(Icons.copy_all_rounded),
-                  title: Text('Copy conversation'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'save',
-                child: ListTile(
-                  leading: Icon(Icons.bookmark_add_outlined),
-                  title: Text('Save to history'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'clear',
-                child: ListTile(
-                  leading: Icon(Icons.delete_sweep_outlined),
-                  title: Text('Clear screen'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'settings',
-                child: ListTile(
-                  leading: Icon(Icons.settings_outlined),
-                  title: Text('Settings'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
+            itemBuilder:
+                (_) => [
+                  PopupMenuItem(
+                    value: 'flip',
+                    child: ListTile(
+                      leading: const Icon(Icons.screen_rotation_alt_rounded),
+                      title: Text(_flipTranslation ? 'Unflip translation' : 'Face-to-face mode'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'copy',
+                    child: ListTile(
+                      leading: Icon(Icons.copy_all_rounded),
+                      title: Text('Copy conversation'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'save',
+                    child: ListTile(
+                      leading: Icon(Icons.bookmark_add_outlined),
+                      title: Text('Save to history'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'clear',
+                    child: ListTile(
+                      leading: Icon(Icons.delete_sweep_outlined),
+                      title: Text('Clear screen'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: ListTile(
+                      leading: Icon(Icons.settings_outlined),
+                      title: Text('Settings'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
           ),
         ],
       ),
@@ -136,8 +137,11 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
               source: source,
               target: target,
               onSource: () async {
-                final code = await showLanguagePicker(context,
-                    selected: source.code, title: 'Speaker\'s language');
+                final code = await showLanguagePicker(
+                  context,
+                  selected: source.code,
+                  title: 'Speaker\'s language',
+                );
                 if (code == null) return;
                 final n = ref.read(settingsProvider.notifier);
                 await n.setSpeechLanguages(
@@ -146,8 +150,11 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
                 );
               },
               onTarget: () async {
-                final code = await showLanguagePicker(context,
-                    selected: target.code, title: 'Translate into');
+                final code = await showLanguagePicker(
+                  context,
+                  selected: target.code,
+                  title: 'Translate into',
+                );
                 if (code == null) return;
                 final n = ref.read(settingsProvider.notifier);
                 await n.setSpeechLanguages(
@@ -155,9 +162,10 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
                   source: code == source.code ? target.code : null,
                 );
               },
-              onSwap: () => ref
-                  .read(settingsProvider.notifier)
-                  .setSpeechLanguages(source: target.code, target: source.code),
+              onSwap:
+                  () => ref
+                      .read(settingsProvider.notifier)
+                      .setSpeechLanguages(source: target.code, target: source.code),
             ),
             Expanded(
               child: Padding(
@@ -174,9 +182,10 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
                         showTranslation: false,
                         fontSize: settings.captionFontSize * 0.82,
                         live: live.isActive,
-                        emptyText: live.isActive
-                            ? 'Listening… speak in ${source.name}'
-                            : 'Tap the microphone and let the other person speak in ${source.name}.',
+                        emptyText:
+                            live.isActive
+                                ? 'Listening… speak in ${source.name}'
+                                : 'Tap the microphone and let the other person speak in ${source.name}.',
                         onLineAction: (seg) => _lineActions(seg, isTranslationPane: false),
                       ),
                     ),
@@ -194,7 +203,8 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
                           emphasized: true,
                           fontSize: settings.captionFontSize,
                           live: live.isActive,
-                          emptyText: 'Translation in ${target.name} appears here instantly, line by line.',
+                          emptyText:
+                              'Translation in ${target.name} appears here instantly, line by line.',
                           onLineAction: (seg) => _lineActions(seg, isTranslationPane: true),
                           onRetry: ctrl.retry,
                         ),
@@ -206,9 +216,10 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
             ),
             _ControlBar(
               live: live,
-              elapsed: live.startedAt == null || !live.isActive
-                  ? null
-                  : DateTime.now().difference(live.startedAt!),
+              elapsed:
+                  live.startedAt == null || !live.isActive
+                      ? null
+                      : DateTime.now().difference(live.startedAt!),
               onMic: () {
                 if (settings.haptics) HapticFeedback.mediumImpact();
                 ctrl.toggle();
@@ -217,8 +228,11 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
               onSave: () async {
                 final ok = await ctrl.saveTranscript();
                 if (context.mounted) {
-                  showAppSnack(context, ok ? 'Saved to history' : 'Nothing to save yet',
-                      icon: ok ? Icons.check_circle_rounded : Icons.info_outline);
+                  showAppSnack(
+                    context,
+                    ok ? 'Saved to history' : 'Nothing to save yet',
+                    icon: ok ? Icons.check_circle_rounded : Icons.info_outline,
+                  );
                 }
               },
             ),
@@ -229,13 +243,13 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
   }
 
   String _statusText(LiveCaptionState s) => switch (s.status) {
-        LiveStatus.idle => s.hasContent ? 'Stopped' : 'Ready',
-        LiveStatus.starting => 'Starting microphone…',
-        LiveStatus.listening => 'Listening live',
-        LiveStatus.reconnecting => s.error ?? 'Reconnecting…',
-        LiveStatus.speaking => 'Speaking your reply…',
-        LiveStatus.error => 'Needs attention',
-      };
+    LiveStatus.idle => s.hasContent ? 'Stopped' : 'Ready',
+    LiveStatus.starting => 'Starting microphone…',
+    LiveStatus.listening => 'Listening live',
+    LiveStatus.reconnecting => s.error ?? 'Reconnecting…',
+    LiveStatus.speaking => 'Speaking your reply…',
+    LiveStatus.error => 'Needs attention',
+  };
 
   void _onMenu(String v, LiveCaptionState live) {
     final ctrl = ref.read(liveCaptionProvider.notifier);
@@ -243,9 +257,7 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
       case 'flip':
         setState(() => _flipTranslation = !_flipTranslation);
       case 'copy':
-        final text = live.segments
-            .map((s) => '${s.source}\n→ ${s.translation}')
-            .join('\n\n');
+        final text = live.segments.map((s) => '${s.source}\n→ ${s.translation}').join('\n\n');
         if (text.trim().isEmpty) {
           showAppSnack(context, 'Nothing to copy yet');
           return;
@@ -266,100 +278,105 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
   void _lineActions(CaptionSegment seg, {required bool isTranslationPane}) {
     final settings = ref.read(settingsProvider);
     final ctrl = ref.read(liveCaptionProvider.notifier);
-    final text = isTranslationPane
-        ? (seg.isReply ? seg.source : seg.translation)
-        : (seg.isReply ? seg.translation : seg.source);
+    final text =
+        isTranslationPane
+            ? (seg.isReply ? seg.source : seg.translation)
+            : (seg.isReply ? seg.translation : seg.source);
     final lang = isTranslationPane ? settings.speechTarget : settings.speechSource;
     if (text.trim().isEmpty) return;
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-              child: Text(text, style: Theme.of(ctx).textTheme.titleMedium),
+      builder:
+          (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                  child: Text(text, style: Theme.of(ctx).textTheme.titleMedium),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.volume_up_rounded),
+                  title: const Text('Read aloud'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    ctrl.speak(text, lang);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.copy_rounded),
+                  title: const Text('Copy'),
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    Navigator.pop(ctx);
+                    showAppSnack(context, 'Copied');
+                  },
+                ),
+                if (!seg.isReply)
+                  ListTile(
+                    leading: const Icon(Icons.refresh_rounded),
+                    title: const Text('Translate again'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      ctrl.retry(seg.id);
+                    },
+                  ),
+                const SizedBox(height: 8),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.volume_up_rounded),
-              title: const Text('Read aloud'),
-              onTap: () {
-                Navigator.pop(ctx);
-                ctrl.speak(text, lang);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('Copy'),
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: text));
-                Navigator.pop(ctx);
-                showAppSnack(context, 'Copied');
-              },
-            ),
-            if (!seg.isReply)
-              ListTile(
-                leading: const Icon(Icons.refresh_rounded),
-                title: const Text('Translate again'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  ctrl.retry(seg.id);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+          ),
     );
   }
 
   void _showSizeSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Consumer(
-        builder: (ctx, ref, _) {
-          final s = ref.watch(settingsProvider);
-          final n = ref.read(settingsProvider.notifier);
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Caption size', style: Theme.of(ctx).textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  Text('Aa  ${s.captionFontSize.round()}',
-                      style: TextStyle(fontSize: s.captionFontSize, fontWeight: FontWeight.w600)),
-                  Slider(
-                    value: s.captionFontSize,
-                    min: 16,
-                    max: 44,
-                    divisions: 14,
-                    label: s.captionFontSize.round().toString(),
-                    onChanged: n.setCaptionFontSize,
+      builder:
+          (ctx) => Consumer(
+            builder: (ctx, ref, _) {
+              final s = ref.watch(settingsProvider);
+              final n = ref.read(settingsProvider.notifier);
+              return SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Caption size', style: Theme.of(ctx).textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Aa  ${s.captionFontSize.round()}',
+                        style: TextStyle(fontSize: s.captionFontSize, fontWeight: FontWeight.w600),
+                      ),
+                      Slider(
+                        value: s.captionFontSize,
+                        min: 16,
+                        max: 44,
+                        divisions: 14,
+                        label: s.captionFontSize.round().toString(),
+                        onChanged: n.setCaptionFontSize,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Translate while speaking'),
+                        subtitle: const Text('Show the translation before the sentence ends'),
+                        value: s.liveTranslation,
+                        onChanged: n.setLiveTranslation,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Keep screen on'),
+                        value: s.keepScreenOn,
+                        onChanged: n.setKeepScreenOn,
+                      ),
+                    ],
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Translate while speaking'),
-                    subtitle: const Text('Show the translation before the sentence ends'),
-                    value: s.liveTranslation,
-                    onChanged: n.setLiveTranslation,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Keep screen on'),
-                    value: s.keepScreenOn,
-                    onChanged: n.setKeepScreenOn,
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+                ),
+              );
+            },
+          ),
     );
   }
 
@@ -368,60 +385,62 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Type your reply', style: Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              'Write in ${mine.name}. It will be translated to ${theirs.name}'
-              '${ref.read(settingsProvider).speakTranslations ? ' and spoken aloud' : ''}.',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.send,
-              decoration: InputDecoration(hintText: 'Your message in ${mine.name}…'),
-              onSubmitted: (v) {
-                Navigator.pop(ctx);
-                ref.read(liveCaptionProvider.notifier).sendReply(v);
-              },
-            ),
-            const SizedBox(height: 12),
-            Row(
+      builder:
+          (ctx) => Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Consumer(
-                    builder: (ctx, ref, _) => SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: const Text('Speak aloud'),
-                      value: ref.watch(settingsProvider).speakTranslations,
-                      onChanged: ref.read(settingsProvider.notifier).setSpeakTranslations,
-                    ),
-                  ),
+                Text('Type your reply', style: Theme.of(ctx).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text(
+                  'Write in ${mine.name}. It will be translated to ${theirs.name}'
+                  '${ref.read(settingsProvider).speakTranslations ? ' and spoken aloud' : ''}.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
                 ),
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  icon: const Icon(Icons.send_rounded),
-                  label: const Text('Send'),
-                  onPressed: () {
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  decoration: InputDecoration(hintText: 'Your message in ${mine.name}…'),
+                  onSubmitted: (v) {
                     Navigator.pop(ctx);
-                    ref.read(liveCaptionProvider.notifier).sendReply(controller.text);
+                    ref.read(liveCaptionProvider.notifier).sendReply(v);
                   },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Consumer(
+                        builder:
+                            (ctx, ref, _) => SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: const Text('Speak aloud'),
+                              value: ref.watch(settingsProvider).speakTranslations,
+                              onChanged: ref.read(settingsProvider.notifier).setSpeakTranslations,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    FilledButton.icon(
+                      icon: const Icon(Icons.send_rounded),
+                      label: const Text('Send'),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        ref.read(liveCaptionProvider.notifier).sendReply(controller.text);
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
     );
   }
 
@@ -430,103 +449,111 @@ class _SpeechScreenState extends ConsumerState<SpeechScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        maxChildSize: 0.95,
-        builder: (ctx, scroll) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('Conversation history',
-                        style: Theme.of(ctx).textTheme.titleLarge),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      final ok = await _confirm(ctx, 'Delete all saved conversations?');
-                      if (ok) await db.clearCaptions();
-                    },
-                    child: const Text('Clear all'),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: StreamBuilder<List<CaptionEntry>>(
-                stream: db.watchAllCaptions(),
-                builder: (ctx, snap) {
-                  final items = snap.data ?? const <CaptionEntry>[];
-                  if (snap.connectionState == ConnectionState.waiting && items.isEmpty) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (items.isEmpty) {
-                    return const EmptyHint(
-                      icon: Icons.forum_outlined,
-                      title: 'No saved conversations',
-                      message: 'Conversations are saved automatically when you stop listening.',
-                    );
-                  }
-                  return ListView.separated(
-                    controller: scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (ctx, i) {
-                      final e = items[i];
-                      final from = AppLanguages.nameOf(e.sourceLanguage);
-                      final to = AppLanguages.nameOf(e.targetLanguage ?? 'en');
-                      return SurfaceCard(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-                        onTap: () {
-                          ref.read(liveCaptionProvider.notifier).loadFromHistory(e);
-                          Navigator.pop(ctx);
-                        },
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '$from → $to · ${_fmtDate(e.createdAt)}',
-                                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                                          color: Theme.of(ctx).colorScheme.primary,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(e.originalText,
-                                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                                  if (e.translatedText != null)
-                                    Text(
-                                      e.translatedText!,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+      builder:
+          (ctx) => DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.7,
+            maxChildSize: 0.95,
+            builder:
+                (ctx, scroll) => Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 0, 12, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Conversation history',
+                              style: Theme.of(ctx).textTheme.titleLarge,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              final ok = await _confirm(ctx, 'Delete all saved conversations?');
+                              if (ok) await db.clearCaptions();
+                            },
+                            child: const Text('Clear all'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: StreamBuilder<List<CaptionEntry>>(
+                        stream: db.watchAllCaptions(),
+                        builder: (ctx, snap) {
+                          final items = snap.data ?? const <CaptionEntry>[];
+                          if (snap.connectionState == ConnectionState.waiting && items.isEmpty) {
+                            return const Center(child: CircularProgressIndicator());
+                          }
+                          if (items.isEmpty) {
+                            return const EmptyHint(
+                              icon: Icons.forum_outlined,
+                              title: 'No saved conversations',
+                              message:
+                                  'Conversations are saved automatically when you stop listening.',
+                            );
+                          }
+                          return ListView.separated(
+                            controller: scroll,
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (ctx, i) {
+                              final e = items[i];
+                              final from = AppLanguages.nameOf(e.sourceLanguage);
+                              final to = AppLanguages.nameOf(e.targetLanguage ?? 'en');
+                              return SurfaceCard(
+                                padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+                                onTap: () {
+                                  ref.read(liveCaptionProvider.notifier).loadFromHistory(e);
+                                  Navigator.pop(ctx);
+                                },
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '$from → $to · ${_fmtDate(e.createdAt)}',
+                                            style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                              color: Theme.of(ctx).colorScheme.primary,
+                                            ),
                                           ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            e.originalText,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          if (e.translatedText != null)
+                                            Text(
+                                              e.translatedText!,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              icon: const Icon(Icons.delete_outline_rounded),
-                              onPressed: () => db.deleteCaption(e.id),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+                                    IconButton(
+                                      tooltip: 'Delete',
+                                      icon: const Icon(Icons.delete_outline_rounded),
+                                      onPressed: () => db.deleteCaption(e.id),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+          ),
     );
   }
 }
@@ -542,13 +569,14 @@ String _fmtDate(DateTime d) {
 Future<bool> _confirm(BuildContext context, String message) async {
   final r = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      content: Text(message),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-      ],
-    ),
+    builder:
+        (ctx) => AlertDialog(
+          content: Text(message),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+          ],
+        ),
   );
   return r ?? false;
 }
@@ -572,41 +600,44 @@ class _LanguageBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     Widget chip(AppLanguage l, String hint, VoidCallback onTap) => Expanded(
-          child: Material(
-            color: cs.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      child: Material(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hint,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
                   children: [
-                    Text(hint,
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            l.name,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const Icon(Icons.expand_more_rounded, size: 20),
-                      ],
+                    Flexible(
+                      child: Text(
+                        l.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
                     ),
+                    const Icon(Icons.expand_more_rounded, size: 20),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -667,9 +698,10 @@ class _CaptionPane extends StatelessWidget {
         color: bg,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: emphasized
-              ? cs.primary.withValues(alpha: 0.35)
-              : cs.outlineVariant.withValues(alpha: 0.5),
+          color:
+              emphasized
+                  ? cs.primary.withValues(alpha: 0.35)
+                  : cs.outlineVariant.withValues(alpha: 0.5),
         ),
       ),
       child: Column(
@@ -696,35 +728,36 @@ class _CaptionPane extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: segments.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        emptyText,
-                        textAlign: TextAlign.center,
-                        style: t.textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+            child:
+                segments.isEmpty
+                    ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          emptyText,
+                          textAlign: TextAlign.center,
+                          style: t.textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+                        ),
                       ),
+                    )
+                    : ListView.builder(
+                      // Reversed so the newest line is always visible at the bottom.
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      itemCount: segments.length,
+                      itemBuilder: (context, i) {
+                        final seg = segments[segments.length - 1 - i];
+                        return _CaptionLine(
+                          key: ValueKey('${showTranslation}_${seg.id}'),
+                          segment: seg,
+                          showTranslation: showTranslation,
+                          isLatest: i == 0,
+                          fontSize: fontSize,
+                          onLongPress: () => onLineAction(seg),
+                          onRetry: onRetry == null ? null : () => onRetry!(seg.id),
+                        );
+                      },
                     ),
-                  )
-                : ListView.builder(
-                    // Reversed so the newest line is always visible at the bottom.
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    itemCount: segments.length,
-                    itemBuilder: (context, i) {
-                      final seg = segments[segments.length - 1 - i];
-                      return _CaptionLine(
-                        key: ValueKey('${showTranslation}_${seg.id}'),
-                        segment: seg,
-                        showTranslation: showTranslation,
-                        isLatest: i == 0,
-                        fontSize: fontSize,
-                        onLongPress: () => onLineAction(seg),
-                        onRetry: onRetry == null ? null : () => onRetry!(seg.id),
-                      );
-                    },
-                  ),
           ),
         ],
       ),
@@ -756,9 +789,10 @@ class _CaptionLine extends StatelessWidget {
     final s = segment;
     // Replies are typed by the user: their own text sits in the translation
     // pane, the translated version in the speaker pane.
-    final text = showTranslation
-        ? (s.isReply ? s.source : s.translation)
-        : (s.isReply ? s.translation : s.source);
+    final text =
+        showTranslation
+            ? (s.isReply ? s.source : s.translation)
+            : (s.isReply ? s.translation : s.source);
     final pending = showTranslation && !s.isReply && s.translation.isEmpty;
     final dim = !isLatest;
 
@@ -838,8 +872,10 @@ class _TypingDots extends StatefulWidget {
 }
 
 class _TypingDotsState extends State<_TypingDots> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))..repeat();
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1000),
+  )..repeat();
 
   @override
   void dispose() {
@@ -853,22 +889,23 @@ class _TypingDotsState extends State<_TypingDots> with SingleTickerProviderState
       height: 24,
       child: AnimatedBuilder(
         animation: _c,
-        builder: (_, __) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (i) {
-            final phase = ((_c.value * 3) - i).clamp(0.0, 1.0);
-            final o = 0.3 + 0.7 * (1 - (phase - 0.5).abs() * 2).clamp(0.0, 1.0);
-            return Container(
-              margin: const EdgeInsets.only(right: 5),
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: widget.color.withValues(alpha: o),
-                shape: BoxShape.circle,
-              ),
-            );
-          }),
-        ),
+        builder:
+            (_, __) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(3, (i) {
+                final phase = ((_c.value * 3) - i).clamp(0.0, 1.0);
+                final o = 0.3 + 0.7 * (1 - (phase - 0.5).abs() * 2).clamp(0.0, 1.0);
+                return Container(
+                  margin: const EdgeInsets.only(right: 5),
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(alpha: o),
+                    shape: BoxShape.circle,
+                  ),
+                );
+              }),
+            ),
       ),
     );
   }
@@ -896,9 +933,10 @@ class _ControlBar extends StatelessWidget {
     final starting = live.status == LiveStatus.starting;
     final micColor = active ? Colors.red.shade600 : cs.primary;
     final e = elapsed;
-    final time = e == null
-        ? null
-        : '${e.inMinutes.toString().padLeft(2, '0')}:${(e.inSeconds % 60).toString().padLeft(2, '0')}';
+    final time =
+        e == null
+            ? null
+            : '${e.inMinutes.toString().padLeft(2, '0')}:${(e.inSeconds % 60).toString().padLeft(2, '0')}';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
@@ -929,16 +967,20 @@ class _ControlBar extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: starting
-                          ? const Padding(
-                              padding: EdgeInsets.all(24),
-                              child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
-                            )
-                          : Icon(
-                              active ? Icons.stop_rounded : Icons.mic_rounded,
-                              color: Colors.white,
-                              size: 38,
-                            ),
+                      child:
+                          starting
+                              ? const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                  color: Colors.white,
+                                ),
+                              )
+                              : Icon(
+                                active ? Icons.stop_rounded : Icons.mic_rounded,
+                                color: Colors.white,
+                                size: 38,
+                              ),
                     ),
                   ),
                 ),

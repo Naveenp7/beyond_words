@@ -56,24 +56,17 @@ extension ContextExtensions on BuildContext {
     SnackBarAction? action,
   }) {
     ScaffoldMessenger.of(this).hideCurrentSnackBar();
-    ScaffoldMessenger.of(this).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: duration,
-        action: action,
-      ),
-    );
+    ScaffoldMessenger.of(
+      this,
+    ).showSnackBar(SnackBar(content: Text(message), duration: duration, action: action));
   }
 
   /// Show an error snackbar with [message].
   void showErrorSnackBar(String message) {
     ScaffoldMessenger.of(this).hideCurrentSnackBar();
-    ScaffoldMessenger.of(this).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: colorScheme.error,
-      ),
-    );
+    ScaffoldMessenger.of(
+      this,
+    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: colorScheme.error));
   }
 
   /// Show a success snackbar with [message].

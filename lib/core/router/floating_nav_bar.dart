@@ -39,7 +39,8 @@ class FloatingNavBar extends StatelessWidget {
     final duration = reduceMotion ? Duration.zero : const Duration(milliseconds: 420);
 
     return ColoredBox(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: Colors.transparent,
+      // Transparent: the app content scrolls behind the floating buttons.
       child: SafeArea(
         top: false,
         minimum: const EdgeInsets.only(bottom: 16),

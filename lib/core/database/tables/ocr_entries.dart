@@ -21,10 +21,8 @@ class OcrEntries extends Table {
   TextColumn get language => text().withDefault(const Constant('en'))();
 
   /// Whether this entry has been favorited.
-  BoolColumn get isFavorite =>
-      boolean().withDefault(const Constant(false))();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
 
   /// When this OCR was performed.
-  DateTimeColumn get createdAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }

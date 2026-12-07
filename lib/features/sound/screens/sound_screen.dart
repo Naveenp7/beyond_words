@@ -46,10 +46,11 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
   Future<void> _refreshChecks() async {
     final n = await NotificationService.instance.areEnabled();
     final b = await ref.read(soundMonitorProvider.notifier).isBatteryOptimizationIgnored;
-    if (mounted) setState(() {
-      _notificationsOk = n;
-      _batteryOk = b;
-    });
+    if (mounted)
+      setState(() {
+        _notificationsOk = n;
+        _batteryOk = b;
+      });
   }
 
   Future<void> _toggle() async {
@@ -74,8 +75,11 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
         );
         if (permanently) await openAppSettings();
       case StartResult.failed:
-        showAppSnack(context, 'Could not start: ${ref.read(soundMonitorProvider).error}',
-            icon: Icons.error_outline);
+        showAppSnack(
+          context,
+          'Could not start: ${ref.read(soundMonitorProvider).error}',
+          icon: Icons.error_outline,
+        );
       case StartResult.started:
         await _refreshChecks();
         if (_batteryOk == false && mounted) _showBatteryTip();
@@ -85,26 +89,27 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
   void _showBatteryTip() {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.battery_saver_rounded, size: 40),
-        title: const Text('Keep alerts running'),
-        content: const Text(
-          'To keep listening when the screen is off, allow Beyond Words to run '
-          'without battery restrictions.\n\nOn Xiaomi/Redmi phones also enable '
-          '"Autostart" and set Battery saver to "No restrictions" for this app.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Later')),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await ref.read(soundMonitorProvider.notifier).requestBatteryExemption();
-              await _refreshChecks();
-            },
-            child: const Text('Allow'),
+      builder:
+          (ctx) => AlertDialog(
+            icon: const Icon(Icons.battery_saver_rounded, size: 40),
+            title: const Text('Keep alerts running'),
+            content: const Text(
+              'To keep listening when the screen is off, allow Beyond Words to run '
+              'without battery restrictions.\n\nOn Xiaomi/Redmi phones also enable '
+              '"Autostart" and set Battery saver to "No restrictions" for this app.',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Later')),
+              FilledButton(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await ref.read(soundMonitorProvider.notifier).requestBatteryExemption();
+                  await _refreshChecks();
+                },
+                child: const Text('Allow'),
+              ),
+            ],
           ),
-        ],
-      ),
     );
   }
 
@@ -126,7 +131,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        padding: EdgeInsets.fromLTRB(16, 4, 16, 32 + MediaQuery.paddingOf(context).bottom),
         children: [
           _HeroCard(state: state, onToggle: _toggle),
           if (state.status == SoundMonitorStatus.listening ||
@@ -158,8 +163,11 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
               await NotificationService.instance.requestPermission();
               await NotificationService.instance.showTestAlert();
               if (context.mounted) {
-                showAppSnack(context, 'Test alert sent — check your phone and watch',
-                    icon: Icons.watch_rounded);
+                showAppSnack(
+                  context,
+                  'Test alert sent — check your phone and watch',
+                  icon: Icons.watch_rounded,
+                );
               }
             },
           ),
@@ -178,8 +186,8 @@ class _SoundScreenState extends ConsumerState<SoundScreen> with WidgetsBindingOb
               ButtonSegment(value: 2, label: Text('High')),
             ],
             selected: {settings.soundSensitivity},
-            onSelectionChanged: (s) =>
-                ref.read(settingsProvider.notifier).setSoundSensitivity(s.first),
+            onSelectionChanged:
+                (s) => ref.read(settingsProvider.notifier).setSoundSensitivity(s.first),
           ),
           SectionTitle(
             'Alert me about',
@@ -209,24 +217,28 @@ class _HeroCard extends StatelessWidget {
     final paused = state.status == SoundMonitorStatus.paused;
     final starting = state.status == SoundMonitorStatus.starting;
     final active = state.isActive;
-    final color = paused ? Colors.blueGrey : (active ? const Color(0xFF2E7D32) : AppColors.soundModule);
+    final color = AppColors.feature(
+      context,
+      paused ? Colors.blueGrey : (active ? const Color(0xFF2E7D32) : AppColors.soundModule),
+    );
+    final onColor = AppColors.isMono(context) ? cs.surface : Colors.white;
     final level = ((state.dbfs + 70) / 55).clamp(0.0, 1.0);
 
     final (title, subtitle) = switch (state.status) {
       SoundMonitorStatus.listening => (
-          'Listening for sounds',
-          'Runs in the background, even with the screen off. Alerts go to your phone and smartwatch.'
-        ),
+        'Listening for sounds',
+        'Runs in the background, even with the screen off. Alerts go to your phone and smartwatch.',
+      ),
       SoundMonitorStatus.paused => (
-          'Paused for Live Translate',
-          'Sound alerts resume automatically when you stop live captions.'
-        ),
+        'Paused for Live Translate',
+        'Sound alerts resume automatically when you stop live captions.',
+      ),
       SoundMonitorStatus.starting => ('Starting…', 'Preparing the on-device sound model.'),
       SoundMonitorStatus.error => ('Could not start', state.error ?? 'Unknown error'),
       SoundMonitorStatus.stopped => (
-          'Sound alerts are off',
-          'Turn on to be alerted about alarms, doorbells, knocks, babies crying, people speaking and more.'
-        ),
+        'Sound alerts are off',
+        'Turn on to be alerted about alarms, doorbells, knocks, babies crying, people speaking and more.',
+      ),
     };
 
     return SurfaceCard(
@@ -258,18 +270,19 @@ class _HeroCard extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: active ? color : cs.surfaceContainerHighest,
                   ),
-                  child: starting
-                      ? const Padding(
-                          padding: EdgeInsets.all(30),
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                        )
-                      : Icon(
-                          paused
-                              ? Icons.pause_rounded
-                              : (active ? Icons.hearing_rounded : Icons.hearing_disabled_rounded),
-                          size: 48,
-                          color: active ? Colors.white : cs.onSurfaceVariant,
-                        ),
+                  child:
+                      starting
+                          ? Padding(
+                            padding: const EdgeInsets.all(30),
+                            child: CircularProgressIndicator(color: onColor, strokeWidth: 3),
+                          )
+                          : Icon(
+                            paused
+                                ? Icons.pause_rounded
+                                : (active ? Icons.hearing_rounded : Icons.hearing_disabled_rounded),
+                            size: 48,
+                            color: active ? onColor : cs.onSurfaceVariant,
+                          ),
                 ),
               ],
             ),
@@ -300,7 +313,7 @@ class _HeroCard extends StatelessWidget {
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: active ? cs.error : color,
-                foregroundColor: Colors.white,
+                foregroundColor: onColor,
                 minimumSize: const Size.fromHeight(56),
               ),
               onPressed: starting ? null : onToggle,
@@ -330,8 +343,10 @@ class _HearingNow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('Hearing now',
-                  style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                'Hearing now',
+                style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
               const Spacer(),
               Icon(Icons.graphic_eq_rounded, size: 18, color: cs.primary),
               const SizedBox(width: 4),
@@ -340,11 +355,15 @@ class _HearingNow extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           if (state.status == SoundMonitorStatus.paused)
-            Text('Microphone is in use by Live Translate.',
-                style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+            Text(
+              'Microphone is in use by Live Translate.',
+              style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            )
           else if (quiet)
-            Text('It is quiet around you.',
-                style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+            Text(
+              'It is quiet around you.',
+              style: t.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            )
           else
             ...state.topSounds.map(
               (e) => Padding(
@@ -367,8 +386,11 @@ class _HearingNow extends StatelessWidget {
                     const SizedBox(width: 8),
                     SizedBox(
                       width: 40,
-                      child: Text('${(e.value * 100).round()}%',
-                          textAlign: TextAlign.end, style: t.textTheme.labelMedium),
+                      child: Text(
+                        '${(e.value * 100).round()}%',
+                        textAlign: TextAlign.end,
+                        style: t.textTheme.labelMedium,
+                      ),
                     ),
                   ],
                 ),
@@ -438,8 +460,10 @@ class _WatchCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Smartwatch alerts',
-                    style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(
+                  'Smartwatch alerts',
+                  style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
                 Text(
                   'Alerts are mirrored to your Bluetooth watch. Tap for setup help.',
                   style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
@@ -458,27 +482,43 @@ class _WatchCard extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Get alerts on your watch', style: Theme.of(ctx).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              const _Step(n: 1, text: 'Pair your watch with this phone over Bluetooth using its companion app (Wear OS, Galaxy Wearable, Mi Fitness, Zepp, NoiseFit, boAt Crest…).'),
-              const _Step(n: 2, text: 'In the companion app open Notifications and switch ON "Beyond Words" (some apps call it "App alerts").'),
-              const _Step(n: 3, text: 'Keep this phone\'s notifications for Beyond Words enabled and do not mute the "Sound alerts" channels.'),
-              const _Step(n: 4, text: 'Press "Test" — the watch should vibrate and show "🔔 Doorbell".'),
-              const SizedBox(height: 8),
-              Text(
-                'Tip: critical sounds (fire alarm, siren) use a long, strong vibration pattern so you can tell them apart on your wrist.',
-                style: Theme.of(ctx).textTheme.bodySmall,
+      builder:
+          (ctx) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Get alerts on your watch', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  const _Step(
+                    n: 1,
+                    text:
+                        'Pair your watch with this phone over Bluetooth using its companion app (Wear OS, Galaxy Wearable, Mi Fitness, Zepp, NoiseFit, boAt Crest…).',
+                  ),
+                  const _Step(
+                    n: 2,
+                    text:
+                        'In the companion app open Notifications and switch ON "Beyond Words" (some apps call it "App alerts").',
+                  ),
+                  const _Step(
+                    n: 3,
+                    text:
+                        'Keep this phone\'s notifications for Beyond Words enabled and do not mute the "Sound alerts" channels.',
+                  ),
+                  const _Step(
+                    n: 4,
+                    text: 'Press "Test" — the watch should vibrate and show "🔔 Doorbell".',
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tip: critical sounds (fire alarm, siren) use a long, strong vibration pattern so you can tell them apart on your wrist.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
     );
   }
 }
@@ -524,63 +564,69 @@ class _CategoryGrid extends ConsumerWidget {
         return Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: SoundCategories.all.map((cat) {
-            final on = !disabled.contains(cat.id);
-            final critical = cat.isCritical;
-            return SizedBox(
-              width: w,
-              child: Material(
-                color: on
-                    ? (critical
-                        ? AppColors.container(context, AppColors.critical)
-                        : cs.secondaryContainer.withValues(alpha: 0.6))
-                    : cs.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: on
-                        ? (critical ? AppColors.critical.withValues(alpha: 0.4) : cs.secondary.withValues(alpha: 0.3))
-                        : cs.outlineVariant.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    ref.read(settingsProvider.notifier).setSoundCategoryEnabled(cat.id, !on);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                    child: Row(
-                      children: [
-                        Opacity(
-                          opacity: on ? 1 : 0.4,
-                          child: Text(cat.emoji, style: const TextStyle(fontSize: 22)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            cat.name,
-                            maxLines: 2,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: on ? cs.onSurface : cs.onSurfaceVariant,
+          children:
+              SoundCategories.all.map((cat) {
+                final on = !disabled.contains(cat.id);
+                final critical = cat.isCritical;
+                return SizedBox(
+                  width: w,
+                  child: Material(
+                    color:
+                        on
+                            ? (critical
+                                ? AppColors.container(context, AppColors.critical)
+                                : cs.secondaryContainer.withValues(alpha: 0.6))
+                            : cs.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                        color:
+                            on
+                                ? (critical
+                                    ? AppColors.critical.withValues(alpha: 0.4)
+                                    : cs.secondary.withValues(alpha: 0.3))
+                                : cs.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ref.read(settingsProvider.notifier).setSoundCategoryEnabled(cat.id, !on);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        child: Row(
+                          children: [
+                            Opacity(
+                              opacity: on ? 1 : 0.4,
+                              child: Text(cat.emoji, style: const TextStyle(fontSize: 22)),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                cat.name,
+                                maxLines: 2,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: on ? cs.onSurface : cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              on ? Icons.check_circle_rounded : Icons.circle_outlined,
+                              size: 20,
+                              color:
+                                  on ? (critical ? AppColors.critical : cs.secondary) : cs.outline,
+                            ),
+                          ],
                         ),
-                        Icon(
-                          on ? Icons.check_circle_rounded : Icons.circle_outlined,
-                          size: 20,
-                          color: on ? (critical ? AppColors.critical : cs.secondary) : cs.outline,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            );
-          }).toList(),
+                );
+              }).toList(),
         );
       },
     );
@@ -603,12 +649,13 @@ class _HistorySection extends ConsumerWidget {
           children: [
             SectionTitle(
               'Recent alerts',
-              action: items.isEmpty
-                  ? null
-                  : TextButton(
-                      onPressed: () => db.clearDetectedSounds(),
-                      child: const Text('Clear'),
-                    ),
+              action:
+                  items.isEmpty
+                      ? null
+                      : TextButton(
+                        onPressed: () => db.clearDetectedSounds(),
+                        child: const Text('Clear'),
+                      ),
             ),
             if (items.isEmpty)
               const SurfaceCard(
@@ -626,7 +673,10 @@ class _HistorySection extends ConsumerWidget {
                     for (var i = 0; i < items.length; i++) ...[
                       _HistoryTile(item: items[i]),
                       if (i != items.length - 1)
-                        Divider(indent: 68, color: t.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+                        Divider(
+                          indent: 68,
+                          color: t.colorScheme.outlineVariant.withValues(alpha: 0.3),
+                        ),
                     ],
                   ],
                 ),
@@ -659,9 +709,10 @@ class _HistoryTile extends StatelessWidget {
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: crit
-              ? AppColors.container(context, AppColors.critical)
-              : t.colorScheme.surfaceContainerHighest,
+          color:
+              crit
+                  ? AppColors.container(context, AppColors.critical)
+                  : t.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Text(cat?.emoji ?? '🔊', style: const TextStyle(fontSize: 22)),

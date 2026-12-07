@@ -39,18 +39,14 @@ class ReadingSessions extends Table {
   RealColumn get wordSpacing => real().withDefault(const Constant(0.0))();
 
   /// Theme used: 'light', 'dark', 'sepia'.
-  TextColumn get readingTheme =>
-      text().withDefault(const Constant('light'))();
+  TextColumn get readingTheme => text().withDefault(const Constant('light'))();
 
   /// Whether this session has been favorited.
-  BoolColumn get isFavorite =>
-      boolean().withDefault(const Constant(false))();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
 
   /// When this session was created.
-  DateTimeColumn get createdAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   /// When this session was last opened.
-  DateTimeColumn get lastOpenedAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get lastOpenedAt => dateTime().withDefault(currentDateAndTime)();
 }

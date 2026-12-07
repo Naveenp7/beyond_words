@@ -74,9 +74,10 @@ class OcrService {
     if (!ai.isConfigured) return const Result.failure('AI is not configured.');
     final bytes = await file.readAsBytes();
     final lower = file.path.toLowerCase();
-    final mime = lower.endsWith('.png')
-        ? 'image/png'
-        : lower.endsWith('.webp')
+    final mime =
+        lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
             ? 'image/webp'
             : 'image/jpeg';
     return ai.extractTextFromImage(bytes, mime);

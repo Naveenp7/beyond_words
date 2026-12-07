@@ -19,23 +19,22 @@ class DetectorConfig {
 
   /// Windows quieter than this are not classified (saves battery).
   double get silenceGateDb => switch (sensitivity) {
-        0 => -55.0,
-        2 => -70.0,
-        _ => -63.0,
-      };
+    0 => -55.0,
+    2 => -70.0,
+    _ => -63.0,
+  };
 
   Map<String, Object> toJson() => {
-        'sensitivity': sensitivity,
-        'disabled': disabledCategories.toList(),
-        'cooldown': cooldownSec,
-      };
+    'sensitivity': sensitivity,
+    'disabled': disabledCategories.toList(),
+    'cooldown': cooldownSec,
+  };
 
   static DetectorConfig fromJson(Map<dynamic, dynamic> j) => DetectorConfig(
-        sensitivity: (j['sensitivity'] as num?)?.toInt() ?? 1,
-        disabledCategories:
-            ((j['disabled'] as List<dynamic>?) ?? const []).cast<String>().toSet(),
-        cooldownSec: (j['cooldown'] as num?)?.toInt() ?? 10,
-      );
+    sensitivity: (j['sensitivity'] as num?)?.toInt() ?? 1,
+    disabledCategories: ((j['disabled'] as List<dynamic>?) ?? const []).cast<String>().toSet(),
+    cooldownSec: (j['cooldown'] as num?)?.toInt() ?? 10,
+  );
 }
 
 /// A confirmed, alert-worthy sound event.
@@ -89,9 +88,9 @@ class SoundDetector {
     required Interpreter interpreter,
     required List<String> labels,
     DetectorConfig config = const DetectorConfig(),
-  })  : _interpreter = interpreter,
-        _labels = labels,
-        _config = config {
+  }) : _interpreter = interpreter,
+       _labels = labels,
+       _config = config {
     final inShape = _interpreter.getInputTensor(0).shape;
     _windowSize = inShape.isEmpty ? 15600 : inShape.last;
     _hopSize = _windowSize ~/ 2;
@@ -215,10 +214,12 @@ class SoundDetector {
       }
       // Speech from a TV / radio / music is not someone talking to you.
       if (cat.id == 'speech') {
-        final media = [132, 137, 518, 519]
-            .where((i) => i < _numClasses)
-            .map((i) => _output[i])
-            .fold<double>(0, math.max);
+        final media = [
+          132,
+          137,
+          518,
+          519,
+        ].where((i) => i < _numClasses).map((i) => _output[i]).fold<double>(0, math.max);
         if (media > best * 0.8) best *= 0.5;
       }
 
@@ -256,12 +257,7 @@ class SoundDetector {
       return p != 0 ? p : b.confidence.compareTo(a.confidence);
     });
 
-    return SoundAnalysis(
-      dbfs: dbfs,
-      topSounds: _topK(3),
-      detections: detections,
-      classified: true,
-    );
+    return SoundAnalysis(dbfs: dbfs, topSounds: _topK(3), detections: detections, classified: true);
   }
 
   void _push(List<double> h, double v) {

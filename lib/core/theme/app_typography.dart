@@ -21,12 +21,8 @@ class AppTypography {
   ///
   /// If [useDyslexicFont] is true, switches to OpenDyslexic
   /// for users who benefit from it.
-  static TextTheme textTheme({
-    bool useDyslexicFont = false,
-  }) {
-    final TextTheme base = useDyslexicFont
-        ? _dyslexicTextTheme()
-        : GoogleFonts.interTextTheme();
+  static TextTheme textTheme({bool useDyslexicFont = false}) {
+    final TextTheme base = useDyslexicFont ? _dyslexicTextTheme() : GoogleFonts.interTextTheme();
 
     return base.copyWith(
       // Display

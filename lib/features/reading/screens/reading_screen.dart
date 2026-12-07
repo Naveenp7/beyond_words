@@ -182,7 +182,7 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 32 + MediaQuery.paddingOf(context).bottom),
             children: [
               Text(
                 'Turn photos, documents and signs into a calm, readable page that can be read aloud.',

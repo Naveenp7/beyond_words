@@ -14,12 +14,10 @@ class UserPreferences extends Table {
 
   /// Category for grouping: 'general', 'reading', 'speech',
   /// 'sound', 'ai', 'accessibility'.
-  TextColumn get category =>
-      text().withDefault(const Constant('general'))();
+  TextColumn get category => text().withDefault(const Constant('general'))();
 
   /// When this preference was last updated.
-  DateTimeColumn get updatedAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
   Set<Column> get primaryKey => {key};

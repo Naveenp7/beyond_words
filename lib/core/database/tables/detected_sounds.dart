@@ -18,14 +18,11 @@ class DetectedSounds extends Table {
   RealColumn get confidence => real()();
 
   /// Whether the user was alerted for this detection.
-  BoolColumn get wasAlerted =>
-      boolean().withDefault(const Constant(true))();
+  BoolColumn get wasAlerted => boolean().withDefault(const Constant(true))();
 
   /// Whether the user dismissed/acknowledged this alert.
-  BoolColumn get wasDismissed =>
-      boolean().withDefault(const Constant(false))();
+  BoolColumn get wasDismissed => boolean().withDefault(const Constant(false))();
 
   /// When this sound was detected.
-  DateTimeColumn get detectedAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get detectedAt => dateTime().withDefault(currentDateAndTime)();
 }

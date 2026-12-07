@@ -27,6 +27,5 @@ class ChatMessages extends Table {
   IntColumn get tokenCount => integer().withDefault(const Constant(0))();
 
   /// When this message was created.
-  DateTimeColumn get createdAt =>
-      dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }

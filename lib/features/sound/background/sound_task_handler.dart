@@ -90,10 +90,7 @@ class SoundTaskHandler extends TaskHandler {
       _sendStatus();
     } catch (e, st) {
       log.e('Sound service failed to start', error: e, stackTrace: st);
-      FlutterForegroundTask.sendDataToMain({
-        'type': SoundIpc.msgError,
-        'message': e.toString(),
-      });
+      FlutterForegroundTask.sendDataToMain({'type': SoundIpc.msgError, 'message': e.toString()});
       await FlutterForegroundTask.updateService(
         notificationTitle: 'Sound awareness stopped',
         notificationText: 'Could not start: $e',
@@ -102,12 +99,11 @@ class SoundTaskHandler extends TaskHandler {
   }
 
   DetectorConfig _configFromPrefs(SharedPreferences p) => DetectorConfig(
-        sensitivity: p.getInt(SettingsKeys.soundSensitivity) ?? 1,
-        disabledCategories:
-            (p.getStringList(SettingsKeys.soundDisabledCategories) ?? const ['vehicle'])
-                .toSet(),
-        cooldownSec: p.getInt(SettingsKeys.soundCooldown) ?? 10,
-      );
+    sensitivity: p.getInt(SettingsKeys.soundSensitivity) ?? 1,
+    disabledCategories:
+        (p.getStringList(SettingsKeys.soundDisabledCategories) ?? const ['vehicle']).toSet(),
+    cooldownSec: p.getInt(SettingsKeys.soundCooldown) ?? 10,
+  );
 
   void _applyPrefs(SharedPreferences p) {
     _notify = p.getBool(SettingsKeys.soundNotify) ?? true;
@@ -131,10 +127,7 @@ class SoundTaskHandler extends TaskHandler {
             encoder: AudioEncoder.pcm16bits,
             sampleRate: 16000,
             numChannels: 1,
-            androidConfig: AndroidRecordConfig(
-              audioSource: source,
-              manageBluetooth: false,
-            ),
+            androidConfig: AndroidRecordConfig(audioSource: source, manageBluetooth: false),
           ),
         );
         log.i('Sound service mic started with source $source');
@@ -210,9 +203,7 @@ class SoundTaskHandler extends TaskHandler {
       try {
         if (await Vibration.hasVibrator()) {
           await Vibration.vibrate(
-            pattern: d.category.isCritical
-                ? [0, 900, 250, 900, 250, 900]
-                : [0, 400, 200, 400],
+            pattern: d.category.isCritical ? [0, 900, 250, 900, 250, 900] : [0, 400, 200, 400],
           );
         }
       } catch (_) {}
@@ -248,13 +239,11 @@ class SoundTaskHandler extends TaskHandler {
 
   Future<void> _updateServiceNotification() async {
     await FlutterForegroundTask.updateService(
-      notificationTitle: _paused
-          ? 'Sound awareness paused'
-          : 'Sound awareness is listening',
-      notificationText: _paused
-          ? 'Paused while Live Translate uses the microphone'
-          : (_lastAlertText ??
-              'You will be alerted on your phone and watch'),
+      notificationTitle: _paused ? 'Sound awareness paused' : 'Sound awareness is listening',
+      notificationText:
+          _paused
+              ? 'Paused while Live Translate uses the microphone'
+              : (_lastAlertText ?? 'You will be alerted on your phone and watch'),
     );
   }
 
@@ -277,9 +266,11 @@ class SoundTaskHandler extends TaskHandler {
         timestamp.difference(_lastAudio) > const Duration(seconds: 6)) {
       _restarting = true;
       log.w('No audio for 6 s — restarting microphone');
-      _startMic().catchError((Object e) {
-        log.e('Mic restart failed: $e');
-      }).whenComplete(() => _restarting = false);
+      _startMic()
+          .catchError((Object e) {
+            log.e('Mic restart failed: $e');
+          })
+          .whenComplete(() => _restarting = false);
     }
     _sendStatus();
   }

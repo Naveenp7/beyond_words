@@ -19,8 +19,8 @@ import '../../ai/services/ai_service.dart';
 /// TLS handshake per sentence.
 class TranslationService {
   TranslationService({required AIService Function() ai, http.Client? client})
-      : _ai = ai,
-        _client = client ?? http.Client();
+    : _ai = ai,
+      _client = client ?? http.Client();
 
   /// Read lazily so AI settings changes apply without losing the cache.
   final AIService Function() _ai;
@@ -50,8 +50,7 @@ class TranslationService {
     }
 
     Result<String>? res;
-    final googleAllowed =
-        _googleRetryAt == null || DateTime.now().isAfter(_googleRetryAt!);
+    final googleAllowed = _googleRetryAt == null || DateTime.now().isAfter(_googleRetryAt!);
     if (googleAllowed) {
       res = await _google(trimmed, sourceLang, targetLang);
       if (res.isSuccess) {
@@ -103,9 +102,9 @@ class TranslationService {
       'dt': 't',
       'q': text,
     });
-    final resp = await _client.get(uri, headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36',
-    }).timeout(const Duration(seconds: 4));
+    final resp = await _client
+        .get(uri, headers: {'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36'})
+        .timeout(const Duration(seconds: 4));
     if (resp.statusCode != 200) {
       return Result.failure('Google translate HTTP ${resp.statusCode}');
     }
